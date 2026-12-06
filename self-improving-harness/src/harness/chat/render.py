@@ -14,6 +14,12 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from harness.agent.session import Step
+from harness.metering.usage import (
+    Usage,
+    format_cost,
+    format_duration,
+    format_tokens,
+)
 from harness.workspace.apply import ApplyResult
 from harness.workspace.changes import Change, visible
 
@@ -49,6 +55,8 @@ def render_step(console: Console, step: Step) -> None:
     data = step.data
     if step.kind == "text":
         _panel(console, data.get("text", ""), "reply")
+    elif step.kind == "usage":  # for the trace and the totals, not for the screen
+        return
     elif step.kind == "error":
         _panel(console, data.get("message", ""), "error", "red")
     elif step.kind == "tool_call":
@@ -110,6 +118,27 @@ def _result(console: Console, name: str, data: dict) -> None:
         notes.append("(no output)")
     for note in notes:
         say(console, note)
+
+
+def _counts(usage: Usage, cost: float | None) -> str:
+    calls = f"{usage.calls} call{'' if usage.calls == 1 else 's'}"
+    tokens = f"{format_tokens(usage.prompt)} in / {format_tokens(usage.output)} out"
+    return f"{calls} · {tokens} · {format_cost(cost)}"
+
+
+def render_turn(
+    console: Console, usage: Usage, cost: float | None, seconds: float
+) -> None:
+    """What one turn used. Numbers only."""
+    say(console, f"used: {_counts(usage, cost)} · {format_duration(seconds)}")
+
+
+def render_totals(
+    console: Console, usage: Usage, cost: float | None, turns: int
+) -> None:
+    """What the chat has used so far. Numbers only."""
+    noun = "turn" if turns == 1 else "turns"
+    say(console, f"session: {turns} {noun} · {_counts(usage, cost)}")
 
 
 def render_diff(console: Console, diff: str) -> None:

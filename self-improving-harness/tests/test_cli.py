@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 
 from harness import cli
+from harness.metering.pricing import Price
 from harness.sandbox.container import SandboxError
 
 KEY = "sk-or-test-0123456789"
+PRICE = Price(prompt=1e-6, completion=2e-6, cache_read=1e-7)
 
 
 class Calls:
@@ -20,6 +22,9 @@ class Calls:
         self.done: list[str] = []
         self.dotenv: list[Path] = []
         self.session: dict = {}
+        self.looked_up: list[tuple[str, str]] = []
+        self.price: Price | None = PRICE
+        self.chat_price: Price | None = None
 
 
 @pytest.fixture
@@ -39,14 +44,20 @@ def calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calls:
         found.session = {"source": source, **options}
         return "context"
 
-    def run_chat(make_session, console, trace) -> None:
+    def lookup_price(model_id: str, provider: str) -> Price | None:
+        found.looked_up.append((model_id, provider))
+        return found.price
+
+    def run_chat(make_session, console, trace, price=None) -> None:
         found.done.append("run_chat")
+        found.chat_price = price
         make_session()
         trace.write("user", data={"text": f"my key is {KEY}"})
 
     monkeypatch.setattr(cli, "ensure_image", ensure_image)
     monkeypatch.setattr(cli, "open_session", open_session)
     monkeypatch.setattr(cli, "run_chat", run_chat)
+    monkeypatch.setattr(cli, "lookup_price", lookup_price)
     return found
 
 
@@ -170,7 +181,7 @@ def test_a_setup_problem_is_one_line_and_no_traceback(
     where: str,
     error: Exception,
 ) -> None:
-    def fail(*args: object) -> None:
+    def fail(*args: object, **options: object) -> None:
         raise error
 
     monkeypatch.setattr(cli, where, fail)
@@ -214,3 +225,35 @@ def test_the_module_runs_the_command_line(monkeypatch: pytest.MonkeyPatch) -> No
         runpy.run_module("harness", run_name="__main__")
 
     assert stopped.value.code == 7
+
+
+def test_the_price_is_looked_up_once_for_the_pinned_provider_and_given_to_the_chat(
+    calls: Calls,
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("SIH_MODEL", "a/b")
+    monkeypatch.setenv("SIH_PROVIDER", "acme")
+
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert calls.looked_up == [("a/b", "acme")]
+    assert calls.chat_price == PRICE
+    assert "price unknown" not in capsys.readouterr().out
+
+
+def test_an_unknown_price_is_one_line_and_the_chat_starts(
+    calls: Calls, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls.price = None
+
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert calls.chat_price is None
+    assert "run_chat" in calls.done
+    said = [
+        line for line in capsys.readouterr().out.splitlines() if "price unknown" in line
+    ]
+    assert len(said) == 1
+    assert "$?" in said[0]

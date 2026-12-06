@@ -48,8 +48,10 @@ _BASELINE_TIMEOUT_S = 600
 class Step:
     """One thing that happened in a turn.
 
-    ``kind`` is "text", "tool_call", "tool_result" or "error". ``name`` is the
-    tool's, if any. ``data`` is ``{"text"}``, the arguments, the result or
+    ``kind`` is "text", "tool_call", "tool_result", "usage" or "error". ``name``
+    is the tool's, if any. ``data`` is ``{"text"}``, the arguments, the result,
+    ``{"prompt", "output", "cached"}`` (token counts of one model response; the
+    output count holds reasoning tokens, and ``cached`` is part of ``prompt``) or
     ``{"message"}``.
     """
 
@@ -76,6 +78,16 @@ def _steps(event: Event) -> Iterator[Step]:
             yield Step("tool_result", answer.name or "", dict(answer.response or {}))
         elif part.text:
             yield Step("text", "", {"text": part.text})
+    if (used := event.usage_metadata) is not None:
+        yield Step(
+            "usage",
+            "",
+            {
+                "prompt": used.prompt_token_count or 0,
+                "output": used.candidates_token_count or 0,
+                "cached": used.cached_content_token_count or 0,
+            },
+        )
 
 
 class ChatSession:

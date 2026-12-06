@@ -10,6 +10,7 @@ from rich.console import Console
 
 from harness.agent.session import Step
 from harness.chat.terminal import run_chat
+from harness.metering.pricing import Price
 from harness.trace.writer import TraceWriter
 from harness.workspace.changes import find_changes
 from harness.workspace.snapshot import SessionCopy, create_copy, remove_copy
@@ -18,14 +19,19 @@ Turn = Callable[["FakeChat", str], Awaitable[None]]
 
 
 class FakeChat:
-    def __init__(self, copy: SessionCopy, turn: Turn | None) -> None:
+    def __init__(
+        self, copy: SessionCopy, turn: Turn | None, steps: list[Step] | None = None
+    ) -> None:
         self.copy = copy
+        self.steps = steps or []
         self.sent: list[str] = []
         self._turn = turn
         self.pause_failed = False
 
     async def send(self, message: str) -> AsyncGenerator[Step]:
         self.sent.append(message)
+        for step in self.steps:
+            yield step
         if self._turn is not None:
             await self._turn(self, message)
         yield Step("text", "", {"text": f"reply to {message}"})
@@ -40,11 +46,13 @@ class FakeSessions:
         folder: Path,
         turn: Turn | None = None,
         on_close: Callable[[], Awaitable[None]] | None = None,
+        steps: list[Step] | None = None,
     ) -> None:
         self.source = source
         self.folder = folder
         self.turn = turn
         self.on_close = on_close
+        self.steps = steps
         self.opened: list[FakeChat] = []
         self.closed: list[FakeChat] = []
         self.loops: set[asyncio.AbstractEventLoop] = set()
@@ -52,7 +60,7 @@ class FakeSessions:
     @asynccontextmanager
     async def __call__(self) -> AsyncGenerator[FakeChat]:
         self.loops.add(asyncio.get_running_loop())
-        chat = FakeChat(create_copy(self.source, self.folder), self.turn)
+        chat = FakeChat(create_copy(self.source, self.folder), self.turn, self.steps)
         self.opened.append(chat)
         try:
             yield chat
@@ -89,12 +97,14 @@ class Script:
         return item
 
 
-def chat_with(sessions: FakeSessions, *lines: object) -> tuple[str, Script]:
+def chat_with(
+    sessions: FakeSessions, *lines: object, price: Price | None = None
+) -> tuple[str, Script]:
     """Run a whole chat; return what was printed and the script."""
     out = StringIO()
     console = Console(file=out, width=200, color_system=None)
     script = Script(out, lines)
     trace = TraceWriter(sessions.folder.parent / "trace.jsonl", [])
     # pyrefly: ignore[bad-argument-type]  # FakeChat stands for ChatSession
-    run_chat(sessions, console, trace, script)
+    run_chat(sessions, console, trace, script, price=price)
     return out.getvalue(), script

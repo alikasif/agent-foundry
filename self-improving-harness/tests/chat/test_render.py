@@ -10,8 +10,11 @@ from harness.chat.render import (
     render_changes,
     render_diff,
     render_step,
+    render_totals,
+    render_turn,
     say,
 )
+from harness.metering.usage import Usage
 from harness.workspace.apply import ApplyResult
 from harness.workspace.changes import Change
 
@@ -254,3 +257,36 @@ def test_a_wrapped_diff_line_cannot_start_like_a_line_of_the_harness() -> None:
     lines = out.getvalue().splitlines()
     assert any("written: x" in line for line in lines)
     assert not any(line.startswith(MARK) for line in lines)
+
+
+def test_a_usage_step_is_not_printed() -> None:
+    assert shown(Step("usage", "", {"prompt": 1, "output": 2, "cached": 0})) == ""
+
+
+def test_the_turn_line() -> None:
+    console, out = make_console()
+
+    render_turn(console, Usage(7, 52130, 2410, 100), 0.0192, 72.4)
+
+    assert (
+        out.getvalue()
+        == f"{MARK}used: 7 calls · 52,130 in / 2,410 out · $0.019 · 1m 12s\n"
+    )
+
+
+def test_the_turn_line_for_one_call_and_an_unknown_price() -> None:
+    console, out = make_console()
+
+    render_turn(console, Usage(1, 10, 2, 0), None, 0.2)
+
+    assert out.getvalue() == f"{MARK}used: 1 call · 10 in / 2 out · $? · 0s\n"
+
+
+def test_the_session_line() -> None:
+    console, out = make_console()
+
+    render_totals(console, Usage(9, 1000, 50, 0), 0.5, turns=3)
+
+    assert out.getvalue() == (
+        f"{MARK}session: 3 turns · 9 calls · 1,000 in / 50 out · $0.500\n"
+    )

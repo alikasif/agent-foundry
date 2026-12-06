@@ -35,10 +35,11 @@ def test_the_turns_are_traced(source: Path, folder: Path) -> None:
 
     trace = (folder.parent / "trace.jsonl").read_text("utf-8").splitlines()
     records = [json.loads(line) for line in trace]
-    assert [(r["kind"], r["data"]) for r in records] == [
+    assert [(r["kind"], r["data"]) for r in records[:2]] == [
         ("user", {"text": "hello"}),
         ("text", {"text": "reply to hello"}),
     ]
+    assert [r["kind"] for r in records] == ["user", "text", "turn"]
 
 
 @pytest.mark.parametrize(
