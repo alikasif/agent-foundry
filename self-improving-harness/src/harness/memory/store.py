@@ -7,11 +7,12 @@ project's: every method takes the chat's project key and applies that rule.
 import sqlite3
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.memory.text import search_terms
+from harness.memory.text import search_terms, terms
 
 SCHEMA_VERSION = 1
 BUSY_S = 5.0
@@ -38,6 +39,14 @@ RELEVANCE_FLOOR = 2.0
 # relevant from 2.04, weak up to 2.04, so it does not. Below 12 notes in the file,
 # the floor is not applied; at most 5 notes of 300 characters are the price.
 FLOOR_FROM_NOTES = 12
+# A fixed floor still lets one shared mid-frequency word through once the file is big
+# (bm25's idf grows: "server" in 7% of the notes scored 2.0 at 31 notes, 2.5 at 300
+# and put 5 unrelated notes into a message). So `relevant`, the search for
+# automatic injection, also needs 2 distinct matched query terms when the query has
+# 2 or more (a keyword counts as a matched term), and keeps only the notes whose
+# score is at least KEEP_FRACTION of the best one's. See test_relevant.py.
+KEEP_FRACTION = 0.5
+CANDIDATES = 30  # looked at before those rules
 
 _COLUMNS = "n.id, n.scope, n.text, n.keywords, n.created, n.last_used, n.uses"
 _SCHEMA = (
@@ -266,6 +275,35 @@ class MemoryStore:
             (query, *scopes, limit),
         )
         return [_note(row[:7], row[7]) for row in rows if row[7] >= floor]
+
+    def relevant(self, text: str, project: str, limit: int = 5) -> list[Note]:
+        """The notes to add to the message ``text`` on their own, best first.
+
+        Above the floor (see ``search``), matching 2 distinct query terms if the
+        query has 2 or more, and within ``KEEP_FRACTION`` of the best score.
+        """
+        found = self.search(text, project, limit=CANDIDATES, floor=RELEVANCE_FLOOR)
+        if len(terms(text)) >= 2 and found:
+            hits = self._matched(terms(text), [note.id for note in found])
+            found = [note for note in found if hits[note.id] >= 2]
+        if found:
+            cut = found[0].score * KEEP_FRACTION
+            found = [note for note in found if note.score >= cut]
+        return found[:limit]
+
+    def _matched(self, words: list[str], ids: list[int]) -> Counter[int]:
+        """For each note of ``ids``, how many of ``words`` it holds, as the index
+        sees them (stemmed; text and keywords)."""
+        counts: Counter[int] = Counter()
+        marks = ", ".join("?" * len(ids))
+        for word in words:
+            rows = self._read(
+                "SELECT rowid FROM notes_fts "
+                f"WHERE notes_fts MATCH ? AND rowid IN ({marks})",
+                (f'"{word}"', *ids),
+            )
+            counts.update(row[0] for row in rows)
+        return counts
 
     def count(self, project: str, scope: str) -> int:
         """How many notes are in "project" (this one's) or "global"."""

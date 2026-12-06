@@ -148,3 +148,36 @@ def test_the_floor_works_from_the_notes_it_is_applied_at(tmp_path: Path) -> None
     )
 
     assert min(relevant) > RELEVANCE_FLOOR > max(weak)
+
+
+# With the notes above, `relevant` also needs 2 matched query terms. These relevant
+# messages share only one term with their note (and a keyword is one term), so no
+# note goes to them on its own; the agent has `recall`. Written down, not hidden.
+ONE_TERM = [
+    "add a new column to the users table and create the migration",
+    "this test fails sometimes, can you look into it",
+    "write the release notes and tag the version",
+    "install the pytest plugin with uv",
+]
+
+
+def test_relevant_gives_a_note_to_a_message_that_shares_two_terms(
+    store: MemoryStore,
+) -> None:
+    for message in set(RELEVANT) - set(ONE_TERM):
+        assert store.relevant(message, A), message
+
+
+@pytest.mark.parametrize("message", ONE_TERM)
+def test_relevant_gives_nothing_for_one_shared_term(
+    store: MemoryStore, message: str
+) -> None:
+    assert store.relevant(message, A) == []
+    assert store.search(message, A, floor=RELEVANCE_FLOOR)  # the floor alone passes it
+
+
+@pytest.mark.parametrize("message", UNRELATED + WEAK)
+def test_relevant_gives_nothing_for_an_irrelevant_message(
+    store: MemoryStore, message: str
+) -> None:
+    assert store.relevant(message, A) == []

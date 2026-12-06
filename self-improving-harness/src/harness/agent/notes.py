@@ -2,7 +2,7 @@
 
 import asyncio
 
-from harness.memory.store import RELEVANCE_FLOOR, MemoryStore, MemoryStoreError, Note
+from harness.memory.store import MemoryStore, MemoryStoreError, Note
 
 MAX_NOTES = 5
 LABEL = (
@@ -13,7 +13,7 @@ _FAILED = "memory lookup failed"
 
 
 def _find(store: MemoryStore, project: str, message: str) -> list[Note]:
-    found = store.search(message, project, limit=MAX_NOTES, floor=RELEVANCE_FLOOR)
+    found = store.relevant(message, project, limit=MAX_NOTES)
     store.touch(project, [note.id for note in found])
     return found
 
