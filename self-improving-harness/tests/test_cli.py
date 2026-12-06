@@ -267,7 +267,14 @@ def test_the_chat_learns_from_the_traces_of_the_project(
 ) -> None:
     traces = cli.PROJECT / "sessions"
     traces.mkdir(parents=True)
-    turn = {"planned_steps": 2, "calls": 4, "output": 400, "seconds": 8}
+    turn = {
+        "planned_steps": 2,
+        "calls": 4,
+        "prompt": 8_000,
+        "cached": 6_000,
+        "output": 400,
+        "seconds": 8,
+    }
     record = {"kind": "turn", "data": turn}
     (traces / "20260101T000000000000Z.jsonl").write_text(json.dumps(record))
 

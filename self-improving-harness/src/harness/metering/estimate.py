@@ -1,9 +1,14 @@
 """A guess of what a plan will use, from defaults or from the turns before it.
 
-Call i of a turn re-sends the chat so far, so it sends ``context_now + i x
-growth`` tokens. For n calls the input is the sum of those, which is
-``n x context_now + growth x n x (n + 1) / 2``. Time and output are linear in n.
-Slow commands and retries are not predicted: the estimate is a low guess.
+Without history, call i of a turn re-sends the chat so far, so it sends
+``context_now + i x growth`` tokens. For n calls the input is the sum of those,
+which is ``n x context_now + growth x n x (n + 1) / 2``. With history, the input is
+n calls x the average input of a past call. Time and output are linear in n, and a
+share of the input is assumed to be read from the cache.
+
+The defaults were calibrated on one real run (4 steps, 7 calls, 14,608 in of which
+84% cached, 757 out, 18 s), so the estimate is rough. Slow commands and retries
+are not predicted: it is a low guess.
 """
 
 import json
@@ -15,8 +20,9 @@ from harness.metering.pricing import Price, cost
 from harness.metering.usage import Usage
 
 CALLS_PER_STEP = 1.75
-GROWTH = 800  # tokens the chat grows by with every call
-OUTPUT_PER_CALL = 250
+GROWTH = 250  # tokens the chat grows by with every call
+OUTPUT_PER_CALL = 120
+CACHED_SHARE = 0.8  # of the input, read from the provider's cache
 SECONDS_PER_CALL = 2.5
 CONTEXT_NOW = 1_500  # when no call has been made yet
 ROUGH_BELOW = 5  # turns of history; fewer than this and the label says rough
@@ -31,12 +37,17 @@ _MAX_RATE = 10**9  # of a guess: calls per step, tokens per call, seconds per ca
 
 @dataclass(frozen=True)
 class History:
-    """What past turns averaged, per planned step or per call."""
+    """What past turns averaged, per open step or per call.
+
+    Without ``prompt_per_call`` the input is guessed from the growth of the chat.
+    """
 
     past_turns: int
     calls_per_step: float
     output_per_call: float
     seconds_per_call: float
+    prompt_per_call: float | None = None
+    cached_share: float = CACHED_SHARE
 
 
 @dataclass(frozen=True)
@@ -54,22 +65,27 @@ class Estimate:
 def estimate(
     steps: int, context_now: int, history: History | None, price: Price | None
 ) -> Estimate:
-    """What ``steps`` open steps will use. Cached tokens are not assumed."""
+    """What ``steps`` open steps will use."""
     calls_per_step, output_per_call, seconds_per_call = (
         CALLS_PER_STEP,
         OUTPUT_PER_CALL,
         SECONDS_PER_CALL,
     )
-    if history is not None and _finite(
-        history.calls_per_step, history.output_per_call, history.seconds_per_call
-    ):
+    prompt_per_call, share = None, CACHED_SHARE
+    if history is not None and _usable(history):
         calls_per_step = history.calls_per_step
         output_per_call = history.output_per_call
         seconds_per_call = history.seconds_per_call
+        prompt_per_call, share = history.prompt_per_call, history.cached_share
     calls = steps * calls_per_step  # a fraction: the sum below holds for it too
-    prompt = round(calls * context_now + GROWTH * calls * (calls + 1) / 2)
+    if prompt_per_call is None:
+        prompt = round(calls * context_now + GROWTH * calls * (calls + 1) / 2)
+    else:
+        prompt = round(calls * prompt_per_call)
     output = round(calls * output_per_call)
-    usage = Usage(calls=round(calls), prompt=prompt, output=output)
+    usage = Usage(
+        calls=round(calls), prompt=prompt, output=output, cached=round(share * prompt)
+    )
     return Estimate(
         calls=max(1, round(calls)),
         prompt=prompt,
@@ -108,6 +124,18 @@ def _finite(*values: float) -> bool:
         return False
 
 
+def _usable(history: History) -> bool:
+    """Whether the numbers of a history can be used for a guess."""
+    rates = [history.calls_per_step, history.output_per_call, history.seconds_per_call]
+    if history.prompt_per_call is not None:
+        rates.append(history.prompt_per_call)
+    return (
+        _finite(*rates)
+        and _finite(history.cached_share)
+        and (history.cached_share <= 1)
+    )
+
+
 def load_history(folder: Path) -> History | None:
     """Average the ``turn`` records of the latest trace files. Never raises."""
     try:
@@ -120,19 +148,20 @@ def load_history(folder: Path) -> History | None:
             return None
         steps = sum(t[0] for t in turns)
         calls = sum(t[1] for t in turns)
+        prompt = sum(t[4] for t in turns)
         history = History(
             past_turns=len(turns),
             calls_per_step=calls / steps,
             output_per_call=sum(t[2] for t in turns) / calls,
             seconds_per_call=sum(t[3] for t in turns) / calls,
+            prompt_per_call=prompt / calls if prompt > 0 else None,
+            cached_share=sum(t[5] for t in turns) / prompt
+            if prompt > 0
+            else CACHED_SHARE,
         )
     except Exception:  # noqa: BLE001 - a bad trace must never stop the chat
         return None
-    if not _finite(
-        history.calls_per_step, history.output_per_call, history.seconds_per_call
-    ):
-        return None
-    return history
+    return history if _usable(history) else None
 
 
 def _in_range(value: object, cap: int) -> bool:
@@ -142,8 +171,8 @@ def _in_range(value: object, cap: int) -> bool:
     return 0 <= value <= cap and (isinstance(value, int) or math.isfinite(value))
 
 
-def _turns(path: Path) -> list[tuple[int, int, int, float]]:
-    """(steps, calls, output, seconds) of each usable ``done`` turn in a file.
+def _turns(path: Path) -> list[tuple[int, int, int, float, int, int]]:
+    """(steps, calls, output, seconds, prompt, cached) of each usable ``done`` turn.
 
     The steps are those still open when the turn's plan was made, or, for a record
     of an older version, all planned.
@@ -164,11 +193,14 @@ def _turns(path: Path) -> list[tuple[int, int, int, float]]:
                 data["calls"],
                 data["output"],
                 data["seconds"],
+                data["prompt"],
+                data["cached"],
             )
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
         caps = (_MAX_STEPS, _MAX_CALLS, _MAX_TOKENS, _MAX_SECONDS)
+        caps += (_MAX_TOKENS, _MAX_TOKENS)
         in_range = all(_in_range(v, cap) for v, cap in zip(row, caps, strict=True))
-        if in_range and row[0] >= 1 and row[1] >= 1:
+        if in_range and row[0] >= 1 and row[1] >= 1 and row[5] <= row[4]:
             found.append(row)
     return found

@@ -28,17 +28,17 @@ def test_a_plan_is_followed_by_its_estimate(source: Path, folder: Path) -> None:
 
     out, _ = chat_with(sessions, "go", price=PRICE)
 
-    # 7 calls, 32,900 in, 1,750 out, 17.5 s: the hand sum of the metering tests.
-    expected = "estimate: ~7 calls · ~33k in / ~2k out · ~$0.036 · ~18 s (rough)"
+    # 7 calls, 17,500 in, 840 out, 17.5 s: the hand sum of the metering tests.
+    expected = "estimate: ~7 calls · ~18k in / ~840 out · ~$0.007 · ~18 s (rough)"
     (line,) = lines(out, "estimate:")
     assert line.endswith(expected)
     assert out.index("plan") < out.index("estimate:")
     assert estimates(folder) == [
         {
             "calls": 7,
-            "prompt": 32_900,
-            "output": 1_750,
-            "cost": pytest.approx(0.0364),
+            "prompt": 17_500,
+            "output": 840,
+            "cost": pytest.approx(0.00658),
             "seconds": pytest.approx(17.5),
             "steps": 4,
             "past_turns": 0,
@@ -54,8 +54,8 @@ def test_the_chat_so_far_is_the_latest_prompt_seen(source: Path, folder: Path) -
 
     chat_with(sessions, "go")
 
-    # 1.75 calls: 1.75 x 3000 + 800 x 1.75 x 2.75 / 2 = 5250 + 1925
-    assert estimates(folder)[0]["prompt"] == 7_175
+    # 1.75 calls: 1.75 x 3000 + 250 x 1.75 x 2.75 / 2 = 5250 + 601.56
+    assert estimates(folder)[0]["prompt"] == 5_852
 
 
 def test_the_chat_so_far_is_kept_to_the_next_message(
@@ -67,8 +67,8 @@ def test_the_chat_so_far_is_kept_to_the_next_message(
     chat_with(sessions, "one", "two")
 
     first, second = estimates(folder)
-    assert first["prompt"] == 7_175
-    assert second["prompt"] == 7_175
+    assert first["prompt"] == 5_852
+    assert second["prompt"] == 5_852
 
 
 def test_a_revised_plan_estimates_the_steps_still_open(
@@ -81,8 +81,8 @@ def test_a_revised_plan_estimates_the_steps_still_open(
 
     assert [e["steps"] for e in estimates(folder)] == [4, 2]
     assert len(lines(out, "estimate:")) == 2
-    # 3.5 calls: 3.5 x 1500 + 800 x 3.5 x 4.5 / 2 = 5250 + 6300
-    assert estimates(folder)[1]["prompt"] == 11_550
+    # 3.5 calls: 3.5 x 1500 + 250 x 3.5 x 4.5 / 2 = 5250 + 1968.75
+    assert estimates(folder)[1]["prompt"] == 7_219
 
 
 @pytest.mark.parametrize(
@@ -114,7 +114,7 @@ def test_the_turn_line_names_the_first_estimate(source: Path, folder: Path) -> N
     out, _ = chat_with(sessions, "go", price=PRICE)
 
     (line,) = lines(out, "used:")
-    assert line.endswith("estimate was ~7 calls, ~$0.036")
+    assert line.endswith("estimate was ~7 calls, ~$0.007")
 
 
 def test_the_next_turn_does_not_name_the_last_estimate(
@@ -150,8 +150,8 @@ def test_the_history_given_to_the_chat_sets_the_numbers(
 
     out, _ = chat_with(sessions, "go", history=history)
 
-    # 4 calls: 4 x 1500 + 800 x 10 = 14,000 in; 400 out; 4 s
+    # 4 calls: 4 x 1500 + 250 x 10 = 8,500 in; 400 out; 4 s
     (line,) = lines(out, "estimate:")
     assert line.endswith(
-        "~4 calls · ~14k in / ~400 out · $? · ~4 s (from 12 past turns)"
+        "~4 calls · ~8k in / ~400 out · $? · ~4 s (from 12 past turns)"
     )

@@ -11,22 +11,23 @@ from harness.metering.estimate import (
     load_history,
     open_steps,
 )
-from harness.metering.pricing import Price
+from harness.metering.pricing import Price, cost
+from harness.metering.usage import Usage
 
 PRICE = Price(prompt=1e-6, completion=2e-6, cache_read=1e-7)
 
 
 def test_four_steps_with_the_defaults_by_hand() -> None:
-    # 4 steps x 1.75 = 7 calls. Call i sends 1500 + 800 i tokens, i = 1..7:
-    # 7 x 1500 + 800 x (1 + ... + 7) = 10,500 + 800 x 28 = 32,900.
+    # 4 steps x 1.75 = 7 calls. Call i sends 1500 + 250 i tokens, i = 1..7:
+    # 7 x 1500 + 250 x (1 + ... + 7) = 10,500 + 250 x 28 = 17,500.
     got = estimate(4, 1500, None, PRICE)
 
     assert got.calls == 7
-    assert got.prompt == 32_900
-    assert got.output == 1_750  # 7 x 250
+    assert got.prompt == 17_500
+    assert got.output == 840  # 7 x 120
     assert got.seconds == pytest.approx(17.5)  # 7 x 2.5
-    # 32,900 x 1e-6 + 1,750 x 2e-6: nothing is guessed to be cached.
-    assert got.cost == pytest.approx(0.0364)
+    # 80% of the input is cached: 3,500 x 1e-6 + 14,000 x 1e-7 + 840 x 2e-6.
+    assert got.cost == pytest.approx(0.00658)
     assert got.past_turns == 0
 
 
@@ -39,10 +40,10 @@ def test_a_bigger_chat_so_far_costs_every_call_more() -> None:
 
 
 def test_one_step_is_a_fraction_of_the_calls() -> None:
-    # 1.75 calls: 1.75 x 1500 + 800 x 1.75 x 2.75 / 2 = 2625 + 1925.
+    # 1.75 calls: 1.75 x 1500 + 250 x 1.75 x 2.75 / 2 = 2625 + 601.5625.
     got = estimate(1, 1500, None, None)
 
-    assert got.prompt == 4_550
+    assert got.prompt == 3_227
     assert got.calls == 2  # shown whole
 
 
@@ -57,8 +58,8 @@ def test_history_replaces_the_defaults() -> None:
 
     got = estimate(4, 1500, history, None)
 
-    # 4 calls: 4 x 1500 + 800 x 10 = 14,000.
-    assert (got.calls, got.prompt, got.output) == (4, 14_000, 400)
+    # 4 calls: 4 x 1500 + 250 x 10 = 8,500.
+    assert (got.calls, got.prompt, got.output) == (4, 8_500, 400)
     assert got.seconds == pytest.approx(4.0)
     assert got.past_turns == 6
 
@@ -105,6 +106,42 @@ def turn(calls: int, output: int, seconds: float, steps: int, **extra: object) -
     return {"time": "t", "kind": "turn", "name": "", "data": data}
 
 
+def test_the_defaults_come_near_the_one_real_run() -> None:
+    # The run: 4 steps, 7 calls, 14,608 in (12,288 cached), 757 out, $0.001678.
+    parasail = Price(prompt=0.30e-6, completion=1.20e-6, cache_read=0.006e-6)
+    real = Usage(calls=7, prompt=14_608, output=757, cached=12_288)
+    assert cost(parasail, real) == pytest.approx(0.001678, abs=1e-6)
+
+    # By hand: 7 calls, 7 x 1500 + 250 x 28 = 17,500 in, 7 x 120 = 840 out,
+    # 14,000 cached at 0.006e-6 + 3,500 fresh at 0.30e-6 + 840 x 1.20e-6.
+    by_hand = 14_000 * 0.006e-6 + 3_500 * 0.30e-6 + 840 * 1.20e-6
+    got = estimate(4, 1500, None, parasail)
+
+    assert (got.calls, got.prompt, got.output) == (7, 17_500, 840)
+    assert got.cost == pytest.approx(by_hand)  # 0.002142
+    assert got.prompt / 14_608 < 1.5
+    assert got.output / 757 < 1.5
+    assert got.cost is not None and got.cost / 0.001678 < 1.5
+
+
+def test_learned_history_gives_the_input_and_the_cached_share() -> None:
+    history = History(
+        past_turns=3,
+        calls_per_step=2.0,
+        output_per_call=100.0,
+        seconds_per_call=1.0,
+        prompt_per_call=2_000.0,
+        cached_share=0.75,
+    )
+
+    got = estimate(3, 99_999, history, PRICE)  # the chat so far no longer matters
+
+    # 6 calls x 2,000 = 12,000 in, 9,000 of them cached: 3,000 x 1e-6 +
+    # 9,000 x 1e-7 + 600 x 2e-6.
+    assert (got.calls, got.prompt, got.output) == (6, 12_000, 600)
+    assert got.cost == pytest.approx(0.0051)
+
+
 def test_the_history_is_the_average_per_planned_step(tmp_path: Path) -> None:
     write(tmp_path, "a.jsonl", turn(4, 400, 10, 2), {"kind": "user", "data": {}})
     write(tmp_path, "b.jsonl", turn(8, 1200, 20, 2), turn(5, 500, 5, 0))
@@ -116,6 +153,25 @@ def test_the_history_is_the_average_per_planned_step(tmp_path: Path) -> None:
     assert history.calls_per_step == pytest.approx(3.0)  # 12 calls / 4 steps
     assert history.output_per_call == pytest.approx(1600 / 12)
     assert history.seconds_per_call == pytest.approx(30 / 12)
+    assert history.prompt_per_call == pytest.approx(2000 / 12)  # 1000 in each turn
+    assert history.cached_share == 0
+
+
+def test_the_cached_share_and_input_per_call_are_learned(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "a.jsonl",
+        turn(4, 400, 10, 2, prompt=8_000, cached=6_000),
+        turn(8, 1200, 20, 2, prompt=16_000, cached=14_000),
+        turn(3, 90, 3, 1, prompt=500, cached=900),  # more cached than sent: corrupt
+    )
+
+    history = load_history(tmp_path)
+
+    assert history is not None
+    assert history.past_turns == 2
+    assert history.prompt_per_call == pytest.approx(24_000 / 12)
+    assert history.cached_share == pytest.approx(20_000 / 24_000)
 
 
 def test_no_folder_or_no_turns_is_no_history(tmp_path: Path) -> None:
@@ -188,7 +244,7 @@ def test_only_done_turns_teach_and_old_records_count(tmp_path: Path) -> None:
 
 def raw_turn(calls: str, steps: str, output: str, seconds: str) -> str:
     """A turn line with numbers JSON does not allow in a strict reader."""
-    data = f'"calls": {calls}, "planned_steps": {steps}, '
+    data = f'"calls": {calls}, "planned_steps": {steps}, "prompt": 9, "cached": 1, '
     data += f'"output": {output}, "seconds": {seconds}'
     return '{"kind": "turn", "data": {' + data + "}}"
 
@@ -226,9 +282,11 @@ def test_the_estimate_is_safe_against_non_finite_history() -> None:
         calls_per_step=float("inf"),
         output_per_call=float("nan"),
         seconds_per_call=float("inf"),
+        prompt_per_call=float("nan"),
+        cached_share=7.0,
     )
 
     got = estimate(4, 1500, history, None)
 
-    assert (got.calls, got.prompt, got.output) == (7, 32_900, 1_750)
+    assert (got.calls, got.prompt, got.output) == (7, 17_500, 840)
     assert got.seconds == pytest.approx(17.5)
