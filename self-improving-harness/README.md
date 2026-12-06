@@ -50,8 +50,8 @@ reach it and `/apply` never copies it. It is removed with the copy.
 
 Under each plan you see a rough **estimate**, for example
 `estimate: ~6 calls · ~45k in / 2k out · ~$0.016 · ~1.5 min (rough)`. It is computed by
-the program from defaults, and from your past turns once there are 5 or more
-(`from N past turns`). It can be off by 2-3x, and the time is a minimum: slow commands
+the program from defaults, and from your past turns as soon as there is one
+(`from N past turns`); the `(rough)` label stays until there are 5. It can be off by 2-3x, and the time is a minimum: slow commands
 are not predicted. After each message a line says what it used, for example
 `used: 7 calls · 52,130 in / 2,410 out · $0.019 · 1m 12s`. The dollars come from the
 list price of the pinned provider on OpenRouter, fetched once at start (one public

@@ -9,7 +9,7 @@ Addendum to [the v1 design](2026-11-26-v1-terminal-codeact-design.md). Component
 ## Part A: metering
 - **Source of numbers:** ADK's `event.usage_metadata` on each model response (prompt, output, cached tokens; check in `google/adk/models/lite_llm.py` how reasoning tokens are reported and whether they are inside the output count). Partial events carry none; count each model response once.
 - `agent/session.py` turns each response's usage into a `Step` of kind `usage` with `data = {"prompt": int, "output": int, "cached": int}`. The terminal writes it to the trace like any step and does not print it.
-- **Turn summary:** after every turn the terminal prints one harness line, e.g. `used: 7 calls · 52,130 in / 2,410 out · $0.019 · 1m 12s`, and writes a trace record of kind `turn` with `{calls, prompt, output, cached, cost, seconds, planned_steps}`. A turn that fails or is interrupted still reports what it used. Without a price, the dollar part reads `$?`.
+- **Turn summary:** after every turn the terminal prints one harness line, e.g. `used: 7 calls · 52,130 in / 2,410 out · $0.019 · 1m 12s`, and writes a trace record of kind `turn` with `{calls, prompt, output, cached, cost, seconds, planned_steps, open_steps, status}` (`open_steps`: steps still open at the first valid plan of the turn; `status`: `done`, `interrupted`, `failed` or `limit`). A turn that fails or is interrupted still reports what it used. Without a price, the dollar part reads `$?`.
 - **`/usage`:** the same numbers for the whole session, plus the number of turns.
 - **Price:** at start, one public, keyless GET `https://openrouter.ai/api/v1/models/<model id>/endpoints` (5 s timeout, nothing about the user or project is sent). Take the endpoint of the pinned provider (case-insensitive name match); its `pricing.prompt`, `pricing.completion`, `pricing.input_cache_read` are dollars per token. Ignore time-of-day overrides: it is a list price. If no provider is pinned, there is no match, or the request fails, the price is unknown and every dollar figure is shown as `$?`. Cost = (prompt - cached) x prompt price + cached x cache price + output x completion price.
 - No new dependency: use `urllib.request` (run it off the event loop, or before the loop starts).
@@ -18,14 +18,14 @@ Addendum to [the v1 design](2026-11-26-v1-terminal-codeact-design.md). Component
 - Computed by the host when a `plan` call is shown, never by the model, and printed under the plan panel, e.g. `estimate: ~6 calls · ~45k in / 2k out · ~$0.016 · ~1.5 min (rough)`. It is also written to the trace (kind `estimate`) with the number of steps.
 - **Model:** n steps need n x `calls_per_step` model calls, call i re-sends the chat so far: input tokens of call i = `context_now + i x growth`. Seconds = calls x `seconds_per_call`. Dollars = the metering formula. Time is a minimum: slow commands are not predicted, and the label says so.
 - **Defaults** until there is history: `calls_per_step` 1.75, `growth` 800 tokens per call, 250 output tokens per call, `seconds_per_call` 2.5, and `context_now` = the prompt tokens of the latest call (else 1,500). From the first live runs: 4 steps took 7 calls and 18 s.
-- **Learning:** at start, read the `turn` records of the latest 50 trace files in `sessions/` and replace each default by the average of what was seen, per planned step. Fewer than 5 recorded turns: the line says `(rough)`; otherwise it says `(from N past turns)`.
+- **Learning:** at start, read the `turn` records of the latest 50 trace files in `sessions/` and replace each default by the average of what was seen, per open step, from the first usable turn on. Only turns with status `done` count (records without a status, from older versions, count too). Fewer than 5 such turns: the line says `(rough)`; otherwise it says `(from N past turns)`. Corrupt records (non-finite or absurdly large numbers) are skipped, and any error while averaging means no history.
 - After the turn, the summary line also shows the estimate when there was one: `estimate was ~6 calls, ~$0.016`. A new plan call in the same message (revising the steps) prints a fresh estimate for the steps still open.
 - Honest limit: early estimates may be off by 2-3x.
 
 ## Part C: the plan kept across messages
 - `PlanState` keeps understanding, steps and done count across messages. Only the "has a plan been made for this message" flag is cleared per message, so the gate still demands a `plan` call before code in every message.
 - **File:** every `plan` call rewrites `plan.md` in the session folder (`SessionCopy.root`, next to `work/` and `base/`): the container cannot reach it and `/apply` never touches it. A checklist with the understanding on top. `remove_copy` must remove it too (today it expects only the marker to be left), and a kept copy keeps it.
-- **The agent sees it:** the system instruction gets a section `Current plan (from earlier messages)` with the numbered checklist whenever unfinished steps exist. The prompt tells the model: continue the plan by calling `plan` again with the new done count; if the new message is a different task, replace the plan; if it is only a question, answer it and leave the plan alone.
+- **The agent sees it:** the system instruction gets a section `Your plan notes from earlier messages` (the model's own notes, not an instruction from the user) with the numbered checklist whenever unfinished steps existed when the message began. It is captured once when the message starts and does not change inside it, so the start of the request stays the same for the provider cache; `/plan` shows the live plan. The prompt tells the model: continue the plan by calling `plan` again with the new done count; if the new message is a different task, replace the plan; if it is only a question, answer it and leave the plan alone.
 - **`/plan`:** shows the current plan, or `no plan yet`. `/reset` starts with no plan.
 
 ## Layout
@@ -34,7 +34,7 @@ src/harness/metering/    usage.py (Usage, add, format), pricing.py (lookup, cost
 ```
 - Dependencies: `metering` -> none; `chat` -> agent, trace, workspace, **metering**; `cli` -> any. `agent` does not import `metering` (usage reaches the terminal as plain data in `Step`s).
 - Tests mirror source: `tests/metering/`.
-- The terminal (`chat/terminal.py`, 296 lines already) must not grow into everything: put the formatting of the summary and estimate lines in `chat/render.py`, the arithmetic in `metering/`.
+- The terminal (`chat/terminal.py`, 296 lines already) must not grow into everything: put the formatting of the summary and estimate lines in `chat/render.py`, the arithmetic in `metering/`. The counting of a turn and of the chat (usage, plan steps, status, totals) lives in `chat/meter.py` (class `Meter`), which `terminal.py` only calls.
 
 ## Done when
 - After each turn a summary line shows calls, tokens, dollars and time; `/usage` shows session totals; both are in the trace.

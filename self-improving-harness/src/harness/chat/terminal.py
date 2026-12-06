@@ -15,28 +15,19 @@ from typing import Any
 
 from rich.console import Console
 
-from harness.agent.session import ChatSession, SandboxError, Step
+from harness.agent.session import ChatSession, SandboxError
+from harness.chat.meter import Meter
 from harness.chat.render import (
     MARK,
     render_applied,
     render_changes,
     render_current_plan,
     render_diff,
-    render_estimate,
     render_step,
-    render_totals,
-    render_turn,
     say,
 )
-from harness.metering.estimate import (
-    CONTEXT_NOW,
-    Estimate,
-    History,
-    estimate,
-    open_steps,
-)
-from harness.metering.pricing import Price, cost
-from harness.metering.usage import Usage
+from harness.metering.estimate import History
+from harness.metering.pricing import Price
 from harness.trace.writer import TraceWriter
 from harness.workspace.apply import apply_changes
 from harness.workspace.changes import Change, diff_text, find_changes, walk
@@ -141,14 +132,7 @@ class _Chat:
         self._console = console
         self._trace = trace
         self._read_line = read_line
-        self._price = price
-        self._history = history
-        self._total = Usage()  # all turns of the chat, resets included
-        self._turns = 0
-        self._used = Usage()  # the turn under way
-        self._planned = 0
-        self._latest = 0  # prompt tokens of the latest model call
-        self._guess: Estimate | None = None  # the first of the turn
+        self._meter = Meter(console, trace, price, history)
         self._context: AbstractAsyncContextManager[ChatSession] | None = None
         self._session: ChatSession | None = None
 
@@ -187,7 +171,7 @@ class _Chat:
 
     def _open(self) -> None:
         context = self._make_session()
-        self._latest = 0  # a new session starts with no chat behind it
+        self._meter.new_chat()
 
         async def enter() -> None:
             # Kept here, inside the task: a Ctrl+C cannot come between the two.
@@ -222,9 +206,7 @@ class _Chat:
         elif line == "/apply":
             self._apply(session)
         elif line == "/usage":
-            render_totals(
-                self._console, self._total, cost(self._price, self._total), self._turns
-            )
+            self._meter.show_totals()
         elif line == "/plan":
             render_current_plan(self._console, session.plan_text)
         elif line == "/reset":
@@ -235,23 +217,27 @@ class _Chat:
             self._turn(session, line)
 
     def _turn(self, session: ChatSession, message: str) -> None:
-        self._used, self._planned, self._guess = Usage(), 0, None
+        self._meter.start()
+        ended = "done"
         started = time.monotonic()
         try:
             self._trace.write("user", data={"text": message})
             _cancellable(self._runner, self._show(session, message))
         except KeyboardInterrupt:
+            ended = "interrupted"
             self._say("interrupted")
             self._trace.write("interrupted")
         except SandboxError as error:  # a cancelled turn that could not freeze it
+            ended = "interrupted"
             self._say(
                 f"interrupted, but the sandbox was not paused: {_one_line(error)}"
                 " - /reset starts a clean one"
             )
         except Exception as error:  # noqa: BLE001 - the chat must go on
+            ended = "failed"
             name = type(error).__name__
             self._say(f"the turn failed: {name}: {_one_line(error)}")
-        self._report(time.monotonic() - started)
+        self._meter.report(time.monotonic() - started, ended)
         if changes := self._changes(session):
             self._say(f"{len(changes)} files changed - /diff, /apply")
 
@@ -259,51 +245,9 @@ class _Chat:
         async with aclosing(session.send(message)) as steps:
             async for step in steps:
                 self._trace.write(step.kind, step.name, step.data)
-                self._note(step)
+                self._meter.note(step)
                 render_step(self._console, step)
-                self._estimate(step)
-
-    def _note(self, step: Step) -> None:
-        """Count what a step says of the model's use, as it comes."""
-        if step.kind == "usage":
-            data = step.data
-            self._used.add(data["prompt"], data["output"], data["cached"])
-            self._latest = data["prompt"]
-        elif step.kind == "tool_call" and step.name == "plan":
-            steps = step.data.get("steps")
-            self._planned = len(steps) if isinstance(steps, list) else 0
-
-    def _estimate(self, step: Step) -> None:
-        """Under a plan that is shown, say and trace what its open steps will use."""
-        if step.kind != "tool_call" or step.name != "plan":
-            return
-        if (open_ := open_steps(step.data)) is None:
-            return
-        context = self._latest or CONTEXT_NOW
-        guess = estimate(open_, context, self._history, self._price)
-        render_estimate(self._console, guess)
-        data = {**asdict(guess), "steps": open_}
-        self._trace.write("estimate", data=data)
-        self._guess = self._guess or guess
-
-    def _report(self, seconds: float) -> None:
-        """Say and trace what the turn used, whatever way it ended."""
-        used, spent = self._used, cost(self._price, self._used)
-        render_turn(self._console, used, spent, seconds, self._guess)
-        self._trace.write(
-            "turn",
-            data={
-                "calls": used.calls,
-                "prompt": used.prompt,
-                "output": used.output,
-                "cached": used.cached,
-                "cost": None if spent is None else round(spent, 6),
-                "seconds": round(seconds, 1),
-                "planned_steps": self._planned,
-            },
-        )
-        self._total.merge(used)
-        self._turns += 1
+                self._meter.estimate(step)
 
     def _changes(self, session: ChatSession) -> list[Change] | None:
         """What changed in the copy, or None if that cannot be told."""

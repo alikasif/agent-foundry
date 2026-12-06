@@ -20,7 +20,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | 6 | Docker sandbox | done | non-root, limits, network on (`--no-network`) |
 | 7 | Filesystem + git for the agent | done | works on a copy; git inside the sandbox only |
 | 8 | Prompts and tool descriptions as data | done | `src/harness/prompts/` |
-| 9 | Traces | done | `sessions/*.jsonl`, secrets removed; never read back |
+| 9 | Traces | done | `sessions/*.jsonl`, secrets removed; read back for the estimate history |
 | 10 | ADK, LiteLLM, OpenRouter, Python | done | SQLite was chosen but is unused |
 | 11 | Self-verification | partial | asked for in the prompt; not enforced |
 | 12 | Hooks / middleware | partial | only the plan gate |
@@ -40,7 +40,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | 25 | Improving the improver | missing | last stage |
 | 26 | Article | missing | after results |
 
-Count: 10 done, 4 partial, 12 missing (about 40% done).
+Count: 13 done, 2 partial, 12 missing (27 rows, about 48% done).
 
 ## Stages toward self-improvement
 

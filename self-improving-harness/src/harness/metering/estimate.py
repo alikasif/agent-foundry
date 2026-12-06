@@ -7,6 +7,7 @@ Slow commands and retries are not predicted: the estimate is a low guess.
 """
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,12 @@ SECONDS_PER_CALL = 2.5
 CONTEXT_NOW = 1_500  # when no call has been made yet
 ROUGH_BELOW = 5  # turns of history; fewer than this and the label says rough
 MAX_FILES = 50
+# What a turn of a trace may hold. A record beyond these is corrupt, not learned.
+_MAX_STEPS = 1_000
+_MAX_CALLS = 100_000
+_MAX_TOKENS = 10**10
+_MAX_SECONDS = 10**7
+_MAX_RATE = 10**9  # of a guess: calls per step, tokens per call, seconds per call
 
 
 @dataclass(frozen=True)
@@ -48,9 +55,17 @@ def estimate(
     steps: int, context_now: int, history: History | None, price: Price | None
 ) -> Estimate:
     """What ``steps`` open steps will use. Cached tokens are not assumed."""
-    calls_per_step = history.calls_per_step if history else CALLS_PER_STEP
-    output_per_call = history.output_per_call if history else OUTPUT_PER_CALL
-    seconds_per_call = history.seconds_per_call if history else SECONDS_PER_CALL
+    calls_per_step, output_per_call, seconds_per_call = (
+        CALLS_PER_STEP,
+        OUTPUT_PER_CALL,
+        SECONDS_PER_CALL,
+    )
+    if history is not None and _finite(
+        history.calls_per_step, history.output_per_call, history.seconds_per_call
+    ):
+        calls_per_step = history.calls_per_step
+        output_per_call = history.output_per_call
+        seconds_per_call = history.seconds_per_call
     calls = steps * calls_per_step  # a fraction: the sum below holds for it too
     prompt = round(calls * context_now + GROWTH * calls * (calls + 1) / 2)
     output = round(calls * output_per_call)
@@ -85,6 +100,14 @@ def open_steps(args: dict) -> int | None:
     return len(steps) - done
 
 
+def _finite(*values: float) -> bool:
+    """Whether every value is a finite number a guess can be made from."""
+    try:
+        return all(math.isfinite(v) and 0 <= v <= _MAX_RATE for v in values)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 def load_history(folder: Path) -> History | None:
     """Average the ``turn`` records of the latest trace files. Never raises."""
     try:
@@ -92,23 +115,39 @@ def load_history(folder: Path) -> History | None:
             (path for path in folder.glob("*.jsonl") if path.is_file()),
             key=lambda path: path.name,
         )[-MAX_FILES:]
-    except OSError:
+        turns = [t for path in files for t in _turns(path)]
+        if not turns:
+            return None
+        steps = sum(t[0] for t in turns)
+        calls = sum(t[1] for t in turns)
+        history = History(
+            past_turns=len(turns),
+            calls_per_step=calls / steps,
+            output_per_call=sum(t[2] for t in turns) / calls,
+            seconds_per_call=sum(t[3] for t in turns) / calls,
+        )
+    except Exception:  # noqa: BLE001 - a bad trace must never stop the chat
         return None
-    turns = [t for path in files for t in _turns(path)]
-    if not turns:
+    if not _finite(
+        history.calls_per_step, history.output_per_call, history.seconds_per_call
+    ):
         return None
-    steps = sum(t[0] for t in turns)
-    calls = sum(t[1] for t in turns)
-    return History(
-        past_turns=len(turns),
-        calls_per_step=calls / steps,
-        output_per_call=sum(t[2] for t in turns) / calls,
-        seconds_per_call=sum(t[3] for t in turns) / calls,
-    )
+    return history
+
+
+def _in_range(value: object, cap: int) -> bool:
+    """A real number from 0 to ``cap``. NaN and infinity fail the comparison."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return 0 <= value <= cap and (isinstance(value, int) or math.isfinite(value))
 
 
 def _turns(path: Path) -> list[tuple[int, int, int, float]]:
-    """(planned steps, calls, output, seconds) of each usable turn in a file."""
+    """(steps, calls, output, seconds) of each usable ``done`` turn in a file.
+
+    The steps are those still open when the turn's plan was made, or, for a record
+    of an older version, all planned.
+    """
     found = []
     try:
         lines = path.read_text("utf-8").splitlines()
@@ -118,20 +157,18 @@ def _turns(path: Path) -> list[tuple[int, int, int, float]]:
         try:
             record = json.loads(line)
             data = record["data"] if record["kind"] == "turn" else None
-            if data is None:
+            if data is None or data.get("status", "done") != "done":
                 continue
             row = (
-                data["planned_steps"],
+                data.get("open_steps", data["planned_steps"]),
                 data["calls"],
                 data["output"],
                 data["seconds"],
             )
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, AttributeError):
             continue
-        numbers = all(
-            isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
-            for v in row
-        )
-        if numbers and row[0] >= 1 and row[1] >= 1:
+        caps = (_MAX_STEPS, _MAX_CALLS, _MAX_TOKENS, _MAX_SECONDS)
+        in_range = all(_in_range(v, cap) for v, cap in zip(row, caps, strict=True))
+        if in_range and row[0] >= 1 and row[1] >= 1:
             found.append(row)
     return found

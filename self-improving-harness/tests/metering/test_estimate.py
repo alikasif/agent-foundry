@@ -91,7 +91,7 @@ def write(folder: Path, name: str, *records: object) -> None:
     (folder / name).write_text("\n".join(lines) + "\n", "utf-8")
 
 
-def turn(calls: int, output: int, seconds: float, steps: int) -> dict:
+def turn(calls: int, output: int, seconds: float, steps: int, **extra: object) -> dict:
     data = {
         "calls": calls,
         "prompt": 1000,
@@ -100,6 +100,7 @@ def turn(calls: int, output: int, seconds: float, steps: int) -> dict:
         "cost": None,
         "seconds": seconds,
         "planned_steps": steps,
+        **extra,
     }
     return {"time": "t", "kind": "turn", "name": "", "data": data}
 
@@ -155,3 +156,79 @@ def test_only_the_latest_fifty_files_are_read(tmp_path: Path) -> None:
 
     assert history is not None
     assert history.past_turns == 50
+
+
+def test_a_continued_plan_divides_by_the_steps_that_were_open(tmp_path: Path) -> None:
+    # A 6-step plan at done=3: 3 steps' work was 6 calls, not 12.
+    write(tmp_path, "a.jsonl", turn(6, 600, 12, 6, open_steps=3, status="done"))
+
+    history = load_history(tmp_path)
+
+    assert history is not None
+    assert history.calls_per_step == pytest.approx(2.0)
+
+
+def test_only_done_turns_teach_and_old_records_count(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "a.jsonl",
+        turn(2, 100, 4, 8, open_steps=8, status="interrupted"),
+        turn(2, 100, 4, 8, open_steps=8, status="failed"),
+        turn(30, 100, 4, 8, open_steps=8, status="limit"),
+        turn(4, 100, 4, 2),  # written by an older version: no status
+        turn(6, 100, 4, 2, status="done"),
+    )
+
+    history = load_history(tmp_path)
+
+    assert history is not None
+    assert history.past_turns == 2
+    assert history.calls_per_step == pytest.approx(2.5)  # 10 calls / 4 steps
+
+
+def raw_turn(calls: str, steps: str, output: str, seconds: str) -> str:
+    """A turn line with numbers JSON does not allow in a strict reader."""
+    data = f'"calls": {calls}, "planned_steps": {steps}, '
+    data += f'"output": {output}, "seconds": {seconds}'
+    return '{"kind": "turn", "data": {' + data + "}}"
+
+
+def test_a_corrupt_trace_gives_no_history_and_never_raises(tmp_path: Path) -> None:
+    big = "9" * 400
+    write(
+        tmp_path,
+        "a.jsonl",
+        raw_turn("Infinity", "2", "1", "1"),
+        raw_turn("2", "2", "NaN", "1"),
+        raw_turn("2", "2", "1", "-Infinity"),
+        raw_turn(big, "2", "1", "1"),
+        raw_turn("2", big, "1", "1"),
+        raw_turn("2", "2", big, "1"),
+        raw_turn("2", "2", "1", big),
+    )
+
+    assert load_history(tmp_path) is None
+
+
+def test_good_turns_survive_the_corrupt_ones(tmp_path: Path) -> None:
+    bad = '{"kind": "turn", "data": {"calls": Infinity, "planned_steps": 1}}'
+    write(tmp_path, "a.jsonl", bad, turn(3, 30, 3, 1))
+
+    history = load_history(tmp_path)
+
+    assert history is not None
+    assert history.calls_per_step == pytest.approx(3.0)
+
+
+def test_the_estimate_is_safe_against_non_finite_history() -> None:
+    history = History(
+        past_turns=3,
+        calls_per_step=float("inf"),
+        output_per_call=float("nan"),
+        seconds_per_call=float("inf"),
+    )
+
+    got = estimate(4, 1500, history, None)
+
+    assert (got.calls, got.prompt, got.output) == (7, 32_900, 1_750)
+    assert got.seconds == pytest.approx(17.5)
