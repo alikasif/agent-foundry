@@ -21,10 +21,18 @@ from harness.chat.render import (
     render_applied,
     render_changes,
     render_diff,
+    render_estimate,
     render_step,
     render_totals,
     render_turn,
     say,
+)
+from harness.metering.estimate import (
+    CONTEXT_NOW,
+    Estimate,
+    History,
+    estimate,
+    open_steps,
 )
 from harness.metering.pricing import Price, cost
 from harness.metering.usage import Usage
@@ -54,6 +62,7 @@ def run_chat(
     trace: TraceWriter,
     read_line: Callable[[str], str] = input,
     price: Price | None = None,
+    history: History | None = None,
 ) -> None:
     """Chat until the user leaves. The session is closed on every way out.
 
@@ -63,7 +72,7 @@ def run_chat(
     for name in _NOISY:
         logging.getLogger(name).setLevel(logging.CRITICAL + 1)
     runner = asyncio.Runner()
-    chat = _Chat(runner, make_session, console, trace, read_line, price)
+    chat = _Chat(runner, make_session, console, trace, read_line, price, history)
     try:
         chat.run()
     finally:
@@ -123,6 +132,7 @@ class _Chat:
         trace: TraceWriter,
         read_line: Callable[[str], str],
         price: Price | None,
+        history: History | None,
     ) -> None:
         self._runner = runner
         self._make_session = make_session
@@ -130,10 +140,13 @@ class _Chat:
         self._trace = trace
         self._read_line = read_line
         self._price = price
+        self._history = history
         self._total = Usage()  # all turns of the chat, resets included
         self._turns = 0
         self._used = Usage()  # the turn under way
         self._planned = 0
+        self._latest = 0  # prompt tokens of the latest model call
+        self._guess: Estimate | None = None  # the first of the turn
         self._context: AbstractAsyncContextManager[ChatSession] | None = None
         self._session: ChatSession | None = None
 
@@ -172,6 +185,7 @@ class _Chat:
 
     def _open(self) -> None:
         context = self._make_session()
+        self._latest = 0  # a new session starts with no chat behind it
 
         async def enter() -> None:
             # Kept here, inside the task: a Ctrl+C cannot come between the two.
@@ -217,7 +231,7 @@ class _Chat:
             self._turn(session, line)
 
     def _turn(self, session: ChatSession, message: str) -> None:
-        self._used, self._planned = Usage(), 0
+        self._used, self._planned, self._guess = Usage(), 0, None
         started = time.monotonic()
         try:
             self._trace.write("user", data={"text": message})
@@ -243,20 +257,35 @@ class _Chat:
                 self._trace.write(step.kind, step.name, step.data)
                 self._note(step)
                 render_step(self._console, step)
+                self._estimate(step)
 
     def _note(self, step: Step) -> None:
         """Count what a step says of the model's use, as it comes."""
         if step.kind == "usage":
             data = step.data
             self._used.add(data["prompt"], data["output"], data["cached"])
+            self._latest = data["prompt"]
         elif step.kind == "tool_call" and step.name == "plan":
             steps = step.data.get("steps")
             self._planned = len(steps) if isinstance(steps, list) else 0
 
+    def _estimate(self, step: Step) -> None:
+        """Under a plan that is shown, say and trace what its open steps will use."""
+        if step.kind != "tool_call" or step.name != "plan":
+            return
+        if (open_ := open_steps(step.data)) is None:
+            return
+        context = self._latest or CONTEXT_NOW
+        guess = estimate(open_, context, self._history, self._price)
+        render_estimate(self._console, guess)
+        data = {**asdict(guess), "steps": open_}
+        self._trace.write("estimate", data=data)
+        self._guess = self._guess or guess
+
     def _report(self, seconds: float) -> None:
         """Say and trace what the turn used, whatever way it ended."""
         used, spent = self._used, cost(self._price, self._used)
-        render_turn(self._console, used, spent, seconds)
+        render_turn(self._console, used, spent, seconds, self._guess)
         self._trace.write(
             "turn",
             data={

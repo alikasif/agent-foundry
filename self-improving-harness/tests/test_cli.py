@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from harness import cli
+from harness.metering.estimate import History
 from harness.metering.pricing import Price
 from harness.sandbox.container import SandboxError
 
@@ -25,6 +26,7 @@ class Calls:
         self.looked_up: list[tuple[str, str]] = []
         self.price: Price | None = PRICE
         self.chat_price: Price | None = None
+        self.chat_history: History | None = None
 
 
 @pytest.fixture
@@ -48,9 +50,10 @@ def calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calls:
         found.looked_up.append((model_id, provider))
         return found.price
 
-    def run_chat(make_session, console, trace, price=None) -> None:
+    def run_chat(make_session, console, trace, price=None, history=None) -> None:
         found.done.append("run_chat")
         found.chat_price = price
+        found.chat_history = history
         make_session()
         trace.write("user", data={"text": f"my key is {KEY}"})
 
@@ -257,3 +260,28 @@ def test_an_unknown_price_is_one_line_and_the_chat_starts(
     ]
     assert len(said) == 1
     assert "$?" in said[0]
+
+
+def test_the_chat_learns_from_the_traces_of_the_project(
+    calls: Calls, folder: Path
+) -> None:
+    traces = cli.PROJECT / "sessions"
+    traces.mkdir(parents=True)
+    turn = {"planned_steps": 2, "calls": 4, "output": 400, "seconds": 8}
+    record = {"kind": "turn", "data": turn}
+    (traces / "20260101T000000000000Z.jsonl").write_text(json.dumps(record))
+
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert calls.chat_history is not None
+    assert calls.chat_history.past_turns == 1
+    assert calls.chat_history.calls_per_step == 2.0
+
+
+def test_no_traces_yet_is_no_history_and_the_chat_starts(
+    calls: Calls, folder: Path
+) -> None:
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert calls.chat_history is None
+    assert calls.done[-2:] == ["run_chat", "open_session"]

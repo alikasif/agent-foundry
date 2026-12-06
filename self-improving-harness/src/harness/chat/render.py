@@ -14,6 +14,7 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from harness.agent.session import Step
+from harness.metering.estimate import ROUGH_BELOW, Estimate
 from harness.metering.usage import (
     Usage,
     format_cost,
@@ -127,10 +128,49 @@ def _counts(usage: Usage, cost: float | None) -> str:
 
 
 def render_turn(
-    console: Console, usage: Usage, cost: float | None, seconds: float
+    console: Console,
+    usage: Usage,
+    cost: float | None,
+    seconds: float,
+    estimate: Estimate | None = None,
 ) -> None:
-    """What one turn used. Numbers only."""
-    say(console, f"used: {_counts(usage, cost)} · {format_duration(seconds)}")
+    """What one turn used, and what the plan said it would. Numbers only."""
+    line = f"used: {_counts(usage, cost)} · {format_duration(seconds)}"
+    if estimate is not None:
+        calls, price = f"~{estimate.calls} calls", _approx_cost(estimate.cost)
+        line += f" · estimate was {calls}, {price}"
+    say(console, line)
+
+
+def _approx_cost(cost: float | None) -> str:
+    shown = format_cost(cost)
+    return shown if cost is None or shown.startswith("<") else f"~{shown}"
+
+
+def _approx_tokens(count: int) -> str:
+    return f"~{count}" if count < 1000 else f"~{round(count / 1000)}k"
+
+
+def _approx_time(seconds: float) -> str:
+    return f"~{round(seconds)} s" if seconds < 60 else f"~{seconds / 60:.1f} min"
+
+
+def render_estimate(console: Console, estimate: Estimate) -> None:
+    """What a plan will use, guessed. Time is a low guess: commands are not in it."""
+    source = (
+        "rough"
+        if estimate.past_turns < ROUGH_BELOW
+        else f"from {estimate.past_turns} past turns"
+    )
+    tokens = (
+        f"{_approx_tokens(estimate.prompt)} in / {_approx_tokens(estimate.output)} out"
+    )
+    say(
+        console,
+        f"estimate: ~{estimate.calls} calls · {tokens}"
+        f" · {_approx_cost(estimate.cost)} · {_approx_time(estimate.seconds)}"
+        f" ({source})",
+    )
 
 
 def render_totals(

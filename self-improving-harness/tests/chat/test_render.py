@@ -9,11 +9,13 @@ from harness.chat.render import (
     render_applied,
     render_changes,
     render_diff,
+    render_estimate,
     render_step,
     render_totals,
     render_turn,
     say,
 )
+from harness.metering.estimate import Estimate
 from harness.metering.usage import Usage
 from harness.workspace.apply import ApplyResult
 from harness.workspace.changes import Change
@@ -290,3 +292,44 @@ def test_the_session_line() -> None:
     assert out.getvalue() == (
         f"{MARK}session: 3 turns · 9 calls · 1,000 in / 50 out · $0.500\n"
     )
+
+
+def test_the_estimate_line_of_a_rough_guess() -> None:
+    console, out = make_console()
+    guess = Estimate(6, 45_200, 1_500, 0.0161, 90.0, past_turns=0)
+
+    render_estimate(console, guess)
+
+    assert out.getvalue() == (
+        f"{MARK}estimate: ~6 calls · ~45k in / ~2k out · ~$0.016 · ~1.5 min (rough)\n"
+    )
+
+
+def test_the_estimate_line_from_history_with_small_numbers_and_no_price() -> None:
+    console, out = make_console()
+    guess = Estimate(2, 850, 400, None, 12.4, past_turns=7)
+
+    render_estimate(console, guess)
+
+    assert out.getvalue() == (
+        f"{MARK}estimate: ~2 calls · ~850 in / ~400 out · $? · ~12 s"
+        " (from 7 past turns)\n"
+    )
+
+
+def test_the_turn_line_says_what_was_estimated() -> None:
+    console, out = make_console()
+    guess = Estimate(6, 45_200, 1_500, 0.0161, 90.0, past_turns=0)
+
+    render_turn(console, Usage(7, 52130, 2410, 100), 0.0192, 72.4, guess)
+
+    assert out.getvalue().endswith("· 1m 12s · estimate was ~6 calls, ~$0.016\n")
+
+
+def test_the_estimate_in_the_turn_line_with_an_unknown_price() -> None:
+    console, out = make_console()
+    guess = Estimate(6, 45_200, 1_500, None, 90.0, past_turns=0)
+
+    render_turn(console, Usage(1, 10, 2, 0), None, 0.2, guess)
+
+    assert out.getvalue().endswith("· 0s · estimate was ~6 calls, $?\n")

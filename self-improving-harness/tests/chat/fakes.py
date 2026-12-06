@@ -10,6 +10,7 @@ from rich.console import Console
 
 from harness.agent.session import Step
 from harness.chat.terminal import run_chat
+from harness.metering.estimate import History
 from harness.metering.pricing import Price
 from harness.trace.writer import TraceWriter
 from harness.workspace.changes import find_changes
@@ -98,7 +99,10 @@ class Script:
 
 
 def chat_with(
-    sessions: FakeSessions, *lines: object, price: Price | None = None
+    sessions: FakeSessions,
+    *lines: object,
+    price: Price | None = None,
+    history: History | None = None,
 ) -> tuple[str, Script]:
     """Run a whole chat; return what was printed and the script."""
     out = StringIO()
@@ -106,5 +110,5 @@ def chat_with(
     script = Script(out, lines)
     trace = TraceWriter(sessions.folder.parent / "trace.jsonl", [])
     # pyrefly: ignore[bad-argument-type]  # FakeChat stands for ChatSession
-    run_chat(sessions, console, trace, script, price=price)
+    run_chat(sessions, console, trace, script, price=price, history=history)
     return out.getvalue(), script
