@@ -27,6 +27,7 @@ from harness.workspace.changes import Change, visible
 _LANGUAGES = {"bash": ("command", "bash"), "python": ("code", "python")}
 _RESULT_KEYS = {"output", "error", "exit_code", "timed_out", "restarted"}
 _THEME = "monokai"
+_SNIPPET_CHARS = 160
 MARK = "sih: "  # starts every line the harness says
 _SAID = "bold magenta"
 
@@ -62,6 +63,8 @@ def render_step(console: Console, step: Step) -> None:
         _panel(console, data.get("message", ""), "error", "red")
     elif step.kind == "tool_call":
         _call(console, step.name, data)
+    elif step.name == "web_search":
+        _search_result(console, data)
     elif step.name == "plan":  # the call has shown it; only a refusal is news
         if "error" in data:
             _panel(console, data["error"], "plan refused", "red")
@@ -74,6 +77,9 @@ def render_step(console: Console, step: Step) -> None:
 def _call(console: Console, name: str, args: dict) -> None:
     if name == "plan":
         _panel(console, _plan(args), "plan", "cyan")
+        return
+    if name == "web_search":
+        _panel(console, _queries(args), name, "blue")
         return
     key, language = _LANGUAGES.get(name, ("", ""))
     if key in args:
@@ -95,6 +101,51 @@ def _plan(args: dict) -> str:
         mark = "x" if number <= done else " "
         lines.append(f"{number}. [{mark}] {step}")
     return "\n".join(lines)
+
+
+def _queries(args: dict) -> str:
+    """The numbered queries. The model may send any types."""
+    queries = args.get("queries", [])
+    if not isinstance(queries, list):
+        queries = [queries]
+    return "\n".join(f"{number}. {query}" for number, query in enumerate(queries, 1))
+
+
+def _short(text: object, limit: int) -> str:
+    """One line of at most ``limit`` characters."""
+    line = " ".join(str(text).split())
+    return line if len(line) <= limit else line[: limit - 3] + "..."
+
+
+def _hit(number: int, hit: object) -> str:
+    if not isinstance(hit, dict):
+        return f"{number}. {_short(hit, _SNIPPET_CHARS)}"
+    lines = [f"{number}. {_short(hit.get('title', ''), _SNIPPET_CHARS)}"]
+    lines.append(f"   {_short(hit.get('url', ''), _SNIPPET_CHARS)}")
+    if hit.get("snippet"):
+        lines.append(f"   {_short(hit['snippet'], _SNIPPET_CHARS)}")
+    return "\n".join(lines)
+
+
+def _search_result(console: Console, data: dict) -> None:
+    """Sources from the web, each cut short; failures and an error as notes."""
+    results = data.get("results", [])
+    if not isinstance(results, list):
+        results = [results]
+    if results:
+        hits = (_hit(number, hit) for number, hit in enumerate(results, 1))
+        _panel(console, "\n".join(hits), "web_search result", "green")
+    failed = data.get("failed", [])
+    notes = [failed] if isinstance(failed, str) else list(failed or [])
+    if data.get("error"):
+        _panel(
+            console, "\n".join([str(data["error"]), *map(str, notes)]), "error", "red"
+        )
+    else:
+        for note in notes:
+            say(console, f"search failed: {_short(note, _SNIPPET_CHARS)}")
+    if not results and not data.get("error") and not notes:
+        say(console, "search found nothing")
 
 
 def _fields(data: dict) -> str:
@@ -123,6 +174,11 @@ def _result(console: Console, name: str, data: dict) -> None:
         say(console, note)
 
 
+def _searches(count: int) -> str:
+    """`` · 3 searches``, or nothing if there were none."""
+    return f" · {count} search{'' if count == 1 else 'es'}" if count else ""
+
+
 def _counts(usage: Usage, cost: float | None) -> str:
     calls = f"{usage.calls} call{'' if usage.calls == 1 else 's'}"
     tokens = f"{format_tokens(usage.prompt)} in / {format_tokens(usage.output)} out"
@@ -135,9 +191,11 @@ def render_turn(
     cost: float | None,
     seconds: float,
     estimate: Estimate | None = None,
+    searches: int = 0,
 ) -> None:
     """What one turn used, and what the plan said it would. Numbers only."""
     line = f"used: {_counts(usage, cost)} · {format_duration(seconds)}"
+    line += _searches(searches)
     if estimate is not None:
         calls, price = f"~{estimate.calls} calls", _approx_cost(estimate.cost)
         line += f" · estimate was {calls}, {price}"
@@ -184,11 +242,12 @@ def render_current_plan(console: Console, text: str) -> None:
 
 
 def render_totals(
-    console: Console, usage: Usage, cost: float | None, turns: int
+    console: Console, usage: Usage, cost: float | None, turns: int, searches: int = 0
 ) -> None:
     """What the chat has used so far. Numbers only."""
     noun = "turn" if turns == 1 else "turns"
-    say(console, f"session: {turns} {noun} · {_counts(usage, cost)}")
+    line = f"session: {turns} {noun} · {_counts(usage, cost)}{_searches(searches)}"
+    say(console, line)
 
 
 def render_diff(console: Console, diff: str) -> None:

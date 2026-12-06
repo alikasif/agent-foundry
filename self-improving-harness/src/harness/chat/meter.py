@@ -41,6 +41,8 @@ class Meter:
         self._total = Usage()  # all turns of the chat, resets included
         self._turns = 0
         self._used = Usage()  # the turn under way
+        self._searches = 0  # queries that worked, this turn
+        self._searched = 0  # ... and in all turns of the chat
         self._planned = 0
         self._open: int | None = None  # open steps at the turn's first valid plan
         self._status = "done"  # unless a step says the turn went wrong
@@ -50,6 +52,7 @@ class Meter:
     def start(self) -> None:
         """A new turn."""
         self._used, self._planned, self._guess = Usage(), 0, None
+        self._searches = 0
         self._open, self._status = None, "done"
 
     def new_chat(self) -> None:
@@ -65,6 +68,9 @@ class Meter:
         elif step.kind == "tool_call" and step.name == "plan":
             steps = step.data.get("steps")
             self._planned = len(steps) if isinstance(steps, list) else 0
+        elif step.kind == "tool_result" and step.name == "web_search":
+            worked = step.data.get("searches")
+            self._searches += len(worked) if isinstance(worked, list) else 0
         elif step.kind == "error":
             message = str(step.data.get("message", ""))
             limit = message.startswith(_LIMIT_ERROR)
@@ -93,7 +99,7 @@ class Meter:
         """
         used, spent = self._used, cost(self._price, self._used)
         status = self._status if ended == "done" else ended
-        render_turn(self._console, used, spent, seconds, self._guess)
+        render_turn(self._console, used, spent, seconds, self._guess, self._searches)
         self._trace.write(
             "turn",
             data={
@@ -103,16 +109,22 @@ class Meter:
                 "cached": used.cached,
                 "cost": None if spent is None else round(spent, 6),
                 "seconds": round(seconds, 1),
+                "searches": self._searches,
                 "planned_steps": self._planned,
                 "open_steps": self._open or 0,
                 "status": status,
             },
         )
         self._total.merge(used)
+        self._searched += self._searches
         self._turns += 1
 
     def show_totals(self) -> None:
         """The ``/usage`` lines."""
         render_totals(
-            self._console, self._total, cost(self._price, self._total), self._turns
+            self._console,
+            self._total,
+            cost(self._price, self._total),
+            self._turns,
+            self._searched,
         )

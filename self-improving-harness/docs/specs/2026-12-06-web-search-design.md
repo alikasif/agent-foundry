@@ -27,7 +27,7 @@ src/harness/search/            registry.py  merge.py
   tavily/                      client.py          (one folder per backend)
 src/harness/tools/search/      tool.py            (the tool the model sees)
 ```
-- Dependencies: `search` -> none; `tools` -> sandbox, **search**; `chat` -> agent, trace, workspace, metering.
+- Dependencies: `search` -> none; `tools` -> sandbox, **search**; `agent` -> also **search** (only the type `SearchFn`); `chat` -> agent, trace, workspace, metering.
 - The backend choice is one entry in `search/registry.py`; a new backend is a new folder.
 
 ## Terminal, trace, metering

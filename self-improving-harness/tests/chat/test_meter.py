@@ -73,3 +73,55 @@ def test_the_totals_count_every_turn(tmp_path: Path) -> None:
     meter.show_totals()
 
     assert "session: 2 turns · 2 calls · 20 in / 4 out" in out.getvalue()
+
+
+def searched(*queries: str) -> Step:
+    return Step("tool_result", "web_search", {"results": [], "searches": list(queries)})
+
+
+def test_searches_are_counted_per_turn_and_traced_even_when_zero(
+    tmp_path: Path,
+) -> None:
+    meter, path, out = make(tmp_path)
+
+    meter.start()
+    meter.note(searched("a", "b", "c"))
+    meter.note(searched("d"))
+    meter.note(Step("tool_result", "web_search", {"error": "limit"}))
+    meter.note(Step("tool_result", "bash", {"searches": ["x"]}))
+    meter.report(1.0)
+    meter.start()
+    meter.report(1.0)
+
+    assert [t["searches"] for t in turn_records(path)] == [4, 0]
+    lines = out.getvalue().splitlines()
+    assert lines[0].endswith(" · 4 searches")
+    assert "search" not in lines[1]
+
+
+def test_the_totals_show_searches_only_when_there_were_some(tmp_path: Path) -> None:
+    meter, _, out = make(tmp_path)
+    meter.start()
+    meter.report(1.0)
+    meter.show_totals()
+    assert "search" not in out.getvalue().splitlines()[-1]
+
+    meter.start()
+    meter.note(searched("a"))
+    meter.report(1.0)
+    meter.start()
+    meter.note(searched("b", "c"))
+    meter.report(1.0)
+    meter.show_totals()
+
+    assert out.getvalue().splitlines()[-1].endswith(" · 3 searches")
+
+
+def test_a_malformed_search_result_counts_nothing(tmp_path: Path) -> None:
+    meter, path, _ = make(tmp_path)
+
+    meter.start()
+    meter.note(Step("tool_result", "web_search", {"searches": "abc"}))
+    meter.report(1.0)
+
+    assert turn_records(path)[0]["searches"] == 0

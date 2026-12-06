@@ -352,3 +352,69 @@ def test_a_plan_that_could_not_be_saved_is_said() -> None:
     step = Step("tool_result", "plan", {"plan": "1. [ ] a", "warning": "not saved"})
 
     assert "not saved" in shown(step)
+
+
+def search_result(**changes: object) -> Step:
+    hit = {"title": "Docs", "url": "https://a.dev/x", "snippet": "z" * 400}
+    data = {"results": [{**hit, "found_by": 2}], "searches": ["q"], "failed": []}
+    return Step("tool_result", "web_search", {**data, **changes})
+
+
+def test_a_web_search_call_lists_the_queries_numbered() -> None:
+    out = shown(Step("tool_call", "web_search", {"queries": ["a b", "c"]}))
+
+    assert "web_search" in out
+    assert "1. a b" in out and "2. c" in out
+
+
+@pytest.mark.parametrize("args", [{}, {"queries": "one"}, {"queries": [1, None]}])
+def test_a_wrongly_typed_web_search_call_is_still_shown(args: dict) -> None:
+    assert "web_search" in shown(Step("tool_call", "web_search", args))
+
+
+def test_a_web_search_result_shows_title_url_and_a_short_snippet() -> None:
+    out = shown(search_result())
+
+    assert "Docs" in out and "https://a.dev/x" in out
+    assert 150 <= out.count("z") <= 160  # wrapped, but cut
+
+
+def test_a_web_search_result_notes_failures_and_errors() -> None:
+    out = shown(search_result(failed=["query 2: timeout"]))
+    assert "query 2: timeout" in out
+
+    out = shown(Step("tool_result", "web_search", {"error": "limit reached"}))
+    assert "limit reached" in out
+
+
+@pytest.mark.parametrize("data", [{"results": "x"}, {"results": [1, None]}, {}])
+def test_a_wrongly_shaped_web_search_result_is_still_shown(data: dict) -> None:
+    assert shown(Step("tool_result", "web_search", data))
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "ascii"])
+def test_web_text_cannot_pass_as_a_line_of_the_harness(encoding: str) -> None:
+    hit = {"title": FORGED, "url": f"\n{MARK}x \x1b[2J", "snippet": "[bold]y[/bold]"}
+    step = Step("tool_result", "web_search", {"results": [hit], "searches": ["q"]})
+
+    lines = plain(encoding, step)
+
+    assert not any(line.startswith(MARK) for line in lines)
+    text = "\n".join(lines)
+    assert "\x1b" not in text
+    assert "[bold]y[/bold]" in text
+
+
+def test_the_turn_and_session_lines_show_searches_only_when_there_were_some() -> None:
+    console, out = make_console()
+
+    render_turn(console, Usage(1, 10, 2, 0), None, 0.2, searches=1)
+    render_turn(console, Usage(1, 10, 2, 0), None, 0.2, searches=0)
+    render_totals(console, Usage(9, 1000, 50, 0), 0.5, turns=3, searches=12)
+    render_totals(console, Usage(9, 1000, 50, 0), 0.5, turns=3)
+
+    one, none, many, nothing = out.getvalue().splitlines()
+    assert one == f"{MARK}used: 1 call · 10 in / 2 out · $? · 0s · 1 search"
+    assert none == f"{MARK}used: 1 call · 10 in / 2 out · $? · 0s"
+    assert many.endswith("· $0.500 · 12 searches")
+    assert nothing.endswith("· $0.500")
