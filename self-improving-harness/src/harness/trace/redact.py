@@ -10,7 +10,7 @@ from collections.abc import Iterable
 REDACTED = "[redacted]"
 # Shorter values are too likely to occur by chance (and are no real keys).
 MIN_SECRET_CHARS = 8
-SECRET_VARS = ("OPENROUTER_API_KEY",)
+SECRET_VARS = ("OPENROUTER_API_KEY", "TAVILY_API_KEY")
 
 
 def env_secrets() -> list[str]:

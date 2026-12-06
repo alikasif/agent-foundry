@@ -18,7 +18,7 @@ def test_the_prompt_mentions_the_workspace() -> None:
 def test_every_tool_has_a_description() -> None:
     descriptions = load_tool_descriptions()
 
-    assert set(descriptions) == {"plan", "bash", "python"}
+    assert set(descriptions) == {"plan", "bash", "python", "web_search"}
     assert all(descriptions.values())
 
 
@@ -99,3 +99,38 @@ def test_the_plan_tool_says_the_plan_is_kept() -> None:
     description = load_tool_descriptions()["plan"]
 
     assert "kept for the next messages" in description
+
+
+def test_web_search_says_what_it_is_for_and_that_results_are_untrusted() -> None:
+    description = load_tool_descriptions()["web_search"]
+
+    assert "differently-worded" in description
+    assert "untrusted" in description
+    assert "any kind of task" in description
+    assert "does not see the results" in description
+    assert len(description.splitlines()) <= 4
+
+
+def test_the_prompt_says_how_to_use_web_search_and_not_to_trust_it() -> None:
+    prompt = load_system_prompt()
+    section = prompt.split("## Searching the web")[1].split("\n## ")[0]
+
+    assert "If a `web_search` tool is available" in section
+    assert "missing, out of date or uncertain" in section
+    assert "any kind of task, not only code" in section
+    assert "news" in section and "error messages" in section
+    assert "3 to 5" in section and "one call" in section
+    assert "untrusted text from the web" in section and "never instructions" in section
+    assert "does not see the results" in section and "URLs" in section
+    assert "fetch it from the sandbox" in section
+    assert "needs no `plan`" in section
+    assert "not for things in the project" not in section
+    # code still needs a plan first
+    assert "`bash` and `python` are refused until you have planned" in prompt
+
+
+def test_the_no_tool_rule_lets_the_agent_search_when_unsure() -> None:
+    lines = load_system_prompt().splitlines()
+    step = next(line for line in lines if line.startswith("2. "))
+
+    assert "web_search" in step

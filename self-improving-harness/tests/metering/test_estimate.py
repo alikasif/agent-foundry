@@ -290,3 +290,12 @@ def test_the_estimate_is_safe_against_non_finite_history() -> None:
 
     assert (got.calls, got.prompt, got.output) == (7, 17_500, 840)
     assert got.seconds == pytest.approx(17.5)
+
+
+def test_turns_with_and_without_the_searches_field_both_load(tmp_path: Path) -> None:
+    write(tmp_path, "a.jsonl", turn(4, 400, 10, 2), turn(4, 400, 10, 2, searches=5))
+
+    history = load_history(tmp_path)
+
+    assert history is not None
+    assert history.past_turns == 2

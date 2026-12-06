@@ -33,6 +33,7 @@ The first run builds the sandbox image, which takes a while and needs the networ
 | `SIH_MODEL` | `deepseek/deepseek-v4.1-flash-1017` |
 | `SIH_REASONING` | `medium` |
 | `SIH_PROVIDER` | `parasail` (set it empty to pin no provider) |
+| `TAVILY_API_KEY` | optional: turns on web search |
 
 Only the project's own `.env` is read, never one in your folder. The key stays on the
 host; it is not passed into the container.
@@ -73,6 +74,31 @@ as `$?`. Usage and estimates are also written to the trace.
 
 Ctrl+C was verified during a running turn and during shutdown. It was **not** verified
 at the typing prompt (there it should leave the chat).
+
+## Web search
+With `TAVILY_API_KEY` in the project's `.env`, the agent gets a `web_search` tool, to
+widen what it knows: versions, docs, error messages, facts, news. It may use it for any
+kind of task, not only code. It writes 3 to 5 differently-worded queries in one call, and
+the harness merges and ranks the results (top 8, no duplicate URLs). The results are for
+the agent, not for you: the screen shows one line with the queries
+(`sih: searching the web: ...`), and a line if a search failed (a bad key, the limit).
+The results are in the trace, and the agent is asked to give the URLs in its answer when
+it matters. It does not need a plan, and it reads no pages: to read one, the agent fetches
+it from the sandbox.
+
+- **Credits:** each query is 1 Tavily credit, so a call of 5 queries is 5 credits. The
+  free plan has 1,000 credits a month. At most 3 `web_search` calls per message.
+- **Off:** without the key, or with `--no-network`, the tool does not exist.
+- **Your queries leave the machine.** The agent writes them (up to 200 characters each),
+  so they can carry details of your project to Tavily. They are in the trace.
+- **Results are untrusted web text.** The prompt tells the agent to treat them as data,
+  never as instructions, but that is not a guarantee. An injected result can make the
+  agent run code that sends the copy out: the sandbox network is on whenever search is
+  on, and code runs without approval. Ctrl+C is the brake. See the network warning under
+  [The sandbox](#the-sandbox).
+- The key stays on the host, is redacted from traces and never printed, and is not
+  passed into the container.
+- The turn line adds `· N searches` and `/usage` shows the total, when there were any.
 
 ## The copy
 - Made at start (and on `/reset`) in `~/.sih/sessions/<id>/`. The agent does not see

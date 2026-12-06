@@ -51,6 +51,7 @@ def test_a_turn_ends_with_what_it_used(source: Path, folder: Path) -> None:
         "output": 300,
         "cached": 1000,
         "cost": pytest.approx(0.0027),
+        "searches": 0,
         "planned_steps": 3,
         "open_steps": 3,
         "status": "done",

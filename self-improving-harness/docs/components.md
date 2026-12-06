@@ -6,7 +6,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 - Goal: a **coding** harness that improves its own code and flow from what it learns (https://lilianweng.github.io/posts/2026-07-04-harness/).
 - Status words: `done` built and tried; `partial` exists but incomplete; `missing` not built.
 - How v1 went, live results and open minor items: [notes/v1.md](notes/v1.md).
-- Design: [specs/2026-11-26-v1-terminal-codeact-design.md](specs/2026-11-26-v1-terminal-codeact-design.md). Plan: [plans/2026-11-26-v1-terminal-codeact.md](plans/2026-11-26-v1-terminal-codeact.md).
+- Design: [specs/2026-11-26-v1-terminal-codeact-design.md](specs/2026-11-26-v1-terminal-codeact-design.md). Plan: [plans/2026-11-26-v1-terminal-codeact.md](plans/2026-11-26-v1-terminal-codeact.md). Web search: [specs/2026-12-06-web-search-design.md](specs/2026-12-06-web-search-design.md).
 
 ## Planned capabilities and where they stand
 
@@ -30,7 +30,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | 15 | Goal mode (run until done) | missing | **next** |
 | 16 | Memory across chats | missing | every chat starts blank |
 | 17 | Context management | missing | long chats overflow |
-| 18 | Search | missing | no search tool |
+| 18 | Search | done | `web_search` for any task (Tavily, 3-5 query variants merged; one line on screen, results in the trace); needs `TAVILY_API_KEY`; off with `--no-network`; 3 calls per message |
 | 19 | Subagents | missing | single agent |
 | 20 | Skills, MCP | missing | |
 | 21 | Benchmark: 30+ tasks, pass/fail, train/validation/test split, repeats | missing | needed to prove any improvement |
@@ -40,7 +40,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | 25 | Improving the improver | missing | last stage |
 | 26 | Article | missing | after results |
 
-Count: 13 done, 2 partial, 12 missing (27 rows, about 48% done).
+Count: 14 done, 2 partial, 11 missing (27 rows, about 52% done).
 
 ## Stages toward self-improvement
 
