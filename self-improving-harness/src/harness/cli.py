@@ -85,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         trace = TraceWriter(traces / f"{started}.jsonl", env_secrets())
 
         memory = _open_memory(console)
+        project = project_key(folder)
 
         def make_session() -> AbstractAsyncContextManager[ChatSession]:
             say(console, f"copying {folder}...")
@@ -96,12 +97,20 @@ def main(argv: list[str] | None = None) -> int:
                 sessions_dir=SESSIONS,
                 search=search,
                 memory=memory,
-                project=project_key(folder),
+                project=project,
                 redact=_redacted,
             )
 
         try:
-            run_chat(make_session, console, trace, price=price, history=history)
+            run_chat(
+                make_session,
+                console,
+                trace,
+                price=price,
+                history=history,
+                memory=memory,
+                project=project,
+            )
         finally:
             if memory is not None:
                 memory.close()

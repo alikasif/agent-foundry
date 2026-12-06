@@ -17,6 +17,8 @@ from google.adk.sessions.in_memory_session_service import InMemorySessionService
 from google.genai import types
 
 from harness.agent.build import build_agent
+from harness.agent.notes import block as notes_block
+from harness.agent.notes import relevant_notes
 from harness.memory.store import MemoryStore
 from harness.prompts.load import load_system_prompt, load_tool_descriptions
 from harness.sandbox.channel import finish
@@ -53,10 +55,12 @@ _BASELINE_TIMEOUT_S = 600
 class Step:
     """One thing that happened in a turn.
 
-    ``kind`` is "text", "tool_call", "tool_result", "usage" or "error". ``name``
-    is the tool's, if any. ``data`` is ``{"text"}``, the arguments, the result,
-    ``{"prompt", "output", "cached"}`` (token counts of one model response; the
-    output count holds reasoning tokens, and ``cached`` is part of ``prompt``) or
+    ``kind`` is "text", "tool_call", "tool_result", "usage", "memory" or "error".
+    ``name`` is the tool's, if any. ``data`` is ``{"text"}``, the arguments, the
+    result, ``{"prompt", "output", "cached"}`` (token counts of one model
+    response; the output count holds reasoning tokens, and ``cached`` is part of
+    ``prompt``), ``{"ids"}`` (the notes added to the message; ids only, never
+    their text), ``{"error"}`` (the memory could not be searched) or
     ``{"message"}``.
     """
 
@@ -111,7 +115,13 @@ class ChatSession:
         container: Container | None = None,
         copy: SessionCopy | None = None,
         search_budget: SearchBudget | None = None,
+        memory: MemoryStore | None = None,
+        project: str | None = None,
     ) -> None:
+        if memory is not None and not project:
+            raise ValueError("memory needs the key of the project")
+        self._memory = memory
+        self._project = project or ""
         self._runner = Runner(
             app_name=_APP,
             agent=agent,
@@ -160,7 +170,10 @@ class ChatSession:
             try:
                 try:
                     await self._unpause()
-                    async with aclosing(self._events(message)) as events:
+                    parts, noted = await self._with_notes(message)
+                    if noted is not None:
+                        yield noted
+                    async with aclosing(self._events(parts)) as events:
                         async for event in events:
                             for step in _steps(event):
                                 if step.kind == "error":
@@ -192,8 +205,25 @@ class ChatSession:
         finally:
             await self._runner.close()
 
-    def _events(self, message: str):
-        content = types.Content(role="user", parts=[types.Part(text=message)])
+    async def _with_notes(self, message: str) -> tuple[list[str], Step | None]:
+        """The parts of the message, and a ``memory`` step if notes were looked at.
+
+        The user's text is always the first part, unchanged. Notes, if any are
+        relevant, are a second part: never the system instruction, which would
+        break the provider's prompt cache.
+        """
+        if self._memory is None:
+            return [message], None
+        notes, failed = await relevant_notes(self._memory, self._project, message)
+        if failed is not None:
+            return [message], Step("memory", "", {"error": failed})
+        if not notes:
+            return [message], None
+        step = Step("memory", "", {"ids": [note.id for note in notes]})
+        return [message, notes_block(notes)], step
+
+    def _events(self, parts: list[str]):
+        content = types.Content(role="user", parts=[types.Part(text=p) for p in parts])
         return self._runner.run_async(
             user_id=_USER,
             session_id=self._session_id,
@@ -308,7 +338,13 @@ async def open_session(
         )
         agent = build_agent(llm, tools, load_system_prompt(), plan_state)
         chat = ChatSession(
-            agent, plan_state, container=container, copy=copy, search_budget=budget
+            agent,
+            plan_state,
+            container=container,
+            copy=copy,
+            search_budget=budget,
+            memory=memory,
+            project=project,
         )
         yield chat
     finally:
