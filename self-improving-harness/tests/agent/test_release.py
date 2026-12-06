@@ -54,3 +54,21 @@ def test_the_copy_is_kept_when_the_container_would_not_stop(
 
     # What still runs there may yet write to it.
     assert (copy.work / "a.txt").exists()
+
+
+def test_a_plan_file_goes_with_an_unchanged_copy(copy: SessionCopy) -> None:
+    copy.plan.write_text("# Plan", encoding="utf-8")
+
+    release(Part(), copy)
+
+    assert not copy.root.exists()
+
+
+def test_a_copy_kept_for_its_changes_keeps_the_plan_file(copy: SessionCopy) -> None:
+    (copy.work / "a.txt").write_text("two")
+    copy.plan.write_text("# Plan", encoding="utf-8")
+
+    release(Part(), copy)
+
+    assert copy.plan.read_text(encoding="utf-8") == "# Plan"
+    assert (copy.work / "a.txt").exists()

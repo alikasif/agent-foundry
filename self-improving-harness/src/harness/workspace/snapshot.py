@@ -19,6 +19,8 @@ from harness.workspace.source import (
 # Written in the session folder, which the container cannot reach. Only a folder
 # that holds it is ever removed.
 _MARKER = ".sih-session"
+# The agent's plan, kept next to work and base; it goes with the folder.
+_PLAN = "plan.md"
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,11 @@ class SessionCopy:
     @property
     def base(self) -> Path:
         return self.root / "base"
+
+    @property
+    def plan(self) -> Path:
+        """Where the plan is written: outside both trees, so never applied."""
+        return self.root / _PLAN
 
 
 def create_copy(source: Path, sessions_dir: Path) -> SessionCopy:
@@ -90,12 +97,22 @@ def remove_copy(copy: SessionCopy) -> None:
         for name in ("work", "base"):
             if os.path.lexists(root / name):
                 shutil.rmtree(root / name, onexc=_force)
+        if os.path.lexists(root / _PLAN):
+            _force_unlink(root / _PLAN)
         # Last, so that a removal that failed halfway can be tried again.
         if os.listdir(root) == [_MARKER]:
             (root / _MARKER).unlink()
         root.rmdir()
     except OSError as error:
         raise WorkspaceError(f"could not remove {copy.root}: {error}") from error
+
+
+def _force_unlink(path: str | os.PathLike[str]) -> None:
+    try:
+        os.unlink(path)
+    except PermissionError:  # read-only
+        os.chmod(path, stat.S_IRWXU)
+        os.unlink(path)
 
 
 def _force(function: Callable[..., object], path: str, error: BaseException) -> None:

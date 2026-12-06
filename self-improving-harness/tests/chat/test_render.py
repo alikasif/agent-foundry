@@ -8,10 +8,16 @@ from harness.chat.render import (
     MARK,
     render_applied,
     render_changes,
+    render_current_plan,
     render_diff,
+    render_estimate,
     render_step,
+    render_totals,
+    render_turn,
     say,
 )
+from harness.metering.estimate import Estimate
+from harness.metering.usage import Usage
 from harness.workspace.apply import ApplyResult
 from harness.workspace.changes import Change
 
@@ -254,3 +260,95 @@ def test_a_wrapped_diff_line_cannot_start_like_a_line_of_the_harness() -> None:
     lines = out.getvalue().splitlines()
     assert any("written: x" in line for line in lines)
     assert not any(line.startswith(MARK) for line in lines)
+
+
+def test_a_usage_step_is_not_printed() -> None:
+    assert shown(Step("usage", "", {"prompt": 1, "output": 2, "cached": 0})) == ""
+
+
+def test_the_turn_line() -> None:
+    console, out = make_console()
+
+    render_turn(console, Usage(7, 52130, 2410, 100), 0.0192, 72.4)
+
+    assert (
+        out.getvalue()
+        == f"{MARK}used: 7 calls · 52,130 in / 2,410 out · $0.019 · 1m 12s\n"
+    )
+
+
+def test_the_turn_line_for_one_call_and_an_unknown_price() -> None:
+    console, out = make_console()
+
+    render_turn(console, Usage(1, 10, 2, 0), None, 0.2)
+
+    assert out.getvalue() == f"{MARK}used: 1 call · 10 in / 2 out · $? · 0s\n"
+
+
+def test_the_session_line() -> None:
+    console, out = make_console()
+
+    render_totals(console, Usage(9, 1000, 50, 0), 0.5, turns=3)
+
+    assert out.getvalue() == (
+        f"{MARK}session: 3 turns · 9 calls · 1,000 in / 50 out · $0.500\n"
+    )
+
+
+def test_the_estimate_line_of_a_rough_guess() -> None:
+    console, out = make_console()
+    guess = Estimate(6, 45_200, 1_500, 0.0161, 90.0, past_turns=0)
+
+    render_estimate(console, guess)
+
+    assert out.getvalue() == (
+        f"{MARK}estimate: ~6 calls · ~45k in / ~2k out · ~$0.016 · ~1.5 min (rough)\n"
+    )
+
+
+def test_the_estimate_line_from_history_with_small_numbers_and_no_price() -> None:
+    console, out = make_console()
+    guess = Estimate(2, 850, 400, None, 12.4, past_turns=7)
+
+    render_estimate(console, guess)
+
+    assert out.getvalue() == (
+        f"{MARK}estimate: ~2 calls · ~850 in / ~400 out · $? · ~12 s"
+        " (from 7 past turns)\n"
+    )
+
+
+def test_the_turn_line_says_what_was_estimated() -> None:
+    console, out = make_console()
+    guess = Estimate(6, 45_200, 1_500, 0.0161, 90.0, past_turns=0)
+
+    render_turn(console, Usage(7, 52130, 2410, 100), 0.0192, 72.4, guess)
+
+    assert out.getvalue().endswith("· 1m 12s · estimate was ~6 calls, ~$0.016\n")
+
+
+def test_the_estimate_in_the_turn_line_with_an_unknown_price() -> None:
+    console, out = make_console()
+    guess = Estimate(6, 45_200, 1_500, None, 90.0, past_turns=0)
+
+    render_turn(console, Usage(1, 10, 2, 0), None, 0.2, guess)
+
+    assert out.getvalue().endswith("· 0s · estimate was ~6 calls, $?\n")
+
+
+def test_the_current_plan_is_shown_in_a_panel_or_said_to_be_missing() -> None:
+    console, out = make_console()
+    render_current_plan(console, "fix [the] bug\n\n1. [x] read\n2. [ ] fix")
+    render_current_plan(console, "")
+
+    shown_text = out.getvalue()
+    assert "plan" in shown_text
+    assert "fix [the] bug" in shown_text
+    assert "2. [ ] fix" in shown_text
+    assert shown_text.count("no plan yet") == 1
+
+
+def test_a_plan_that_could_not_be_saved_is_said() -> None:
+    step = Step("tool_result", "plan", {"plan": "1. [ ] a", "warning": "not saved"})
+
+    assert "not saved" in shown(step)

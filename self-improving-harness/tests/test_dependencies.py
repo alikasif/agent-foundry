@@ -11,13 +11,14 @@ GUEST = SOURCE / "sandbox" / "guest"
 
 # Package -> the other packages it may import. The entry points may import anything.
 ALLOWED = {
-    "chat": {"agent", "trace", "workspace"},
+    "chat": {"agent", "trace", "workspace", "metering"},
     "agent": {"tools", "prompts", "sandbox", "workspace"},
     "tools": {"sandbox"},
     "sandbox": set(),
     "workspace": set(),
     "prompts": set(),
     "trace": set(),
+    "metering": set(),
 }
 ENTRY_POINTS = {"cli.py", "__main__.py"}
 

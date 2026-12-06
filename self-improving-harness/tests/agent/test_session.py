@@ -261,3 +261,60 @@ def test_the_baseline_commit_gets_ten_minutes(monkeypatch: pytest.MonkeyPatch) -
     asyncio.run(session_module._commit_baseline(object()))  # pyrefly: ignore
 
     assert given == [{"timeout_s": 600}]
+
+
+def test_the_plan_outlives_the_message_and_reaches_the_next_one() -> None:
+    session, llm, _ = make(reply(planned()), reply(text("one")), reply(text("two")))
+    assert session.plan_text == ""
+
+    async def chat() -> None:
+        await steps(session, "one")
+        await steps(session, "two")
+
+    asyncio.run(chat())
+
+    assert session.plan_text == "do it\n\n1. [ ] run"
+    first, last = llm.requests[0], llm.requests[-1]
+    assert "Your plan notes" not in str(first.config.system_instruction)
+    shown = str(last.config.system_instruction)
+    assert "Your plan notes from earlier messages" in shown
+    assert "1. [ ] run" in shown
+
+
+def test_the_plan_note_does_not_change_inside_a_message() -> None:
+    first = call("plan", "p1", understanding="u", steps=["a", "b"], done=0)
+    again = call("plan", "p2", understanding="u", steps=["a", "b"], done=1)
+    session, llm, _ = make(
+        reply(first),
+        reply(text("one")),
+        reply(again),
+        reply(text("two")),
+        reply(text("three")),
+    )
+
+    async def chat() -> None:
+        await steps(session, "one")
+        await steps(session, "two")
+        await steps(session, "three")
+
+    asyncio.run(chat())
+
+    shown = [str(r.config.system_instruction) for r in llm.requests]
+    assert len(shown) == 5
+    assert "Your plan notes" not in shown[0]
+    assert "1. [ ] a" in shown[2]  # the second message starts from the plan
+    assert shown[2] == shown[3]  # a plan call inside it changes nothing
+    assert "1. [x] a" in shown[4]  # the third sees the update
+
+
+def test_a_finished_plan_is_not_shown_to_the_next_message() -> None:
+    finished = call("plan", "p1", understanding="u", steps=["a"], done=1)
+    session, llm, _ = make(reply(finished), reply(text("one")), reply(text("two")))
+
+    async def chat() -> None:
+        await steps(session, "one")
+        await steps(session, "two")
+
+    asyncio.run(chat())
+
+    assert "Your plan notes" not in str(llm.requests[-1].config.system_instruction)

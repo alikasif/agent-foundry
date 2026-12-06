@@ -14,6 +14,13 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from harness.agent.session import Step
+from harness.metering.estimate import ROUGH_BELOW, Estimate
+from harness.metering.usage import (
+    Usage,
+    format_cost,
+    format_duration,
+    format_tokens,
+)
 from harness.workspace.apply import ApplyResult
 from harness.workspace.changes import Change, visible
 
@@ -49,6 +56,8 @@ def render_step(console: Console, step: Step) -> None:
     data = step.data
     if step.kind == "text":
         _panel(console, data.get("text", ""), "reply")
+    elif step.kind == "usage":  # for the trace and the totals, not for the screen
+        return
     elif step.kind == "error":
         _panel(console, data.get("message", ""), "error", "red")
     elif step.kind == "tool_call":
@@ -56,6 +65,8 @@ def render_step(console: Console, step: Step) -> None:
     elif step.name == "plan":  # the call has shown it; only a refusal is news
         if "error" in data:
             _panel(console, data["error"], "plan refused", "red")
+        elif "warning" in data:
+            say(console, str(data["warning"]))
     else:
         _result(console, step.name, data)
 
@@ -110,6 +121,74 @@ def _result(console: Console, name: str, data: dict) -> None:
         notes.append("(no output)")
     for note in notes:
         say(console, note)
+
+
+def _counts(usage: Usage, cost: float | None) -> str:
+    calls = f"{usage.calls} call{'' if usage.calls == 1 else 's'}"
+    tokens = f"{format_tokens(usage.prompt)} in / {format_tokens(usage.output)} out"
+    return f"{calls} · {tokens} · {format_cost(cost)}"
+
+
+def render_turn(
+    console: Console,
+    usage: Usage,
+    cost: float | None,
+    seconds: float,
+    estimate: Estimate | None = None,
+) -> None:
+    """What one turn used, and what the plan said it would. Numbers only."""
+    line = f"used: {_counts(usage, cost)} · {format_duration(seconds)}"
+    if estimate is not None:
+        calls, price = f"~{estimate.calls} calls", _approx_cost(estimate.cost)
+        line += f" · estimate was {calls}, {price}"
+    say(console, line)
+
+
+def _approx_cost(cost: float | None) -> str:
+    shown = format_cost(cost)
+    return shown if cost is None or shown.startswith("<") else f"~{shown}"
+
+
+def _approx_tokens(count: int) -> str:
+    return f"~{count}" if count < 1000 else f"~{round(count / 1000)}k"
+
+
+def _approx_time(seconds: float) -> str:
+    return f"~{round(seconds)} s" if seconds < 60 else f"~{seconds / 60:.1f} min"
+
+
+def render_estimate(console: Console, estimate: Estimate) -> None:
+    """What a plan will use, guessed. Time is a low guess: commands are not in it."""
+    source = (
+        "rough"
+        if estimate.past_turns < ROUGH_BELOW
+        else f"from {estimate.past_turns} past turns"
+    )
+    tokens = (
+        f"{_approx_tokens(estimate.prompt)} in / {_approx_tokens(estimate.output)} out"
+    )
+    say(
+        console,
+        f"estimate: ~{estimate.calls} calls · {tokens}"
+        f" · {_approx_cost(estimate.cost)} · {_approx_time(estimate.seconds)}"
+        f" ({source})",
+    )
+
+
+def render_current_plan(console: Console, text: str) -> None:
+    """The plan kept across messages, as ``PlanState.text`` has it, or none."""
+    if text:
+        _panel(console, text, "plan", "blue")
+    else:
+        say(console, "no plan yet")
+
+
+def render_totals(
+    console: Console, usage: Usage, cost: float | None, turns: int
+) -> None:
+    """What the chat has used so far. Numbers only."""
+    noun = "turn" if turns == 1 else "turns"
+    say(console, f"session: {turns} {noun} · {_counts(usage, cost)}")
 
 
 def render_diff(console: Console, diff: str) -> None:

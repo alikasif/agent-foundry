@@ -48,8 +48,10 @@ _BASELINE_TIMEOUT_S = 600
 class Step:
     """One thing that happened in a turn.
 
-    ``kind`` is "text", "tool_call", "tool_result" or "error". ``name`` is the
-    tool's, if any. ``data`` is ``{"text"}``, the arguments, the result or
+    ``kind`` is "text", "tool_call", "tool_result", "usage" or "error". ``name``
+    is the tool's, if any. ``data`` is ``{"text"}``, the arguments, the result,
+    ``{"prompt", "output", "cached"}`` (token counts of one model response; the
+    output count holds reasoning tokens, and ``cached`` is part of ``prompt``) or
     ``{"message"}``.
     """
 
@@ -76,6 +78,16 @@ def _steps(event: Event) -> Iterator[Step]:
             yield Step("tool_result", answer.name or "", dict(answer.response or {}))
         elif part.text:
             yield Step("text", "", {"text": part.text})
+    if (used := event.usage_metadata) is not None:
+        yield Step(
+            "usage",
+            "",
+            {
+                "prompt": used.prompt_token_count or 0,
+                "output": used.candidates_token_count or 0,
+                "cached": used.cached_content_token_count or 0,
+            },
+        )
 
 
 class ChatSession:
@@ -116,6 +128,11 @@ class ChatSession:
         return self._copy
 
     @property
+    def plan_text(self) -> str:
+        """The current plan, as the model made it; empty if there is none."""
+        return self._plan_state.text()
+
+    @property
     def pause_failed(self) -> bool:
         """Whether the sandbox ever failed to freeze: code may still run there."""
         return self._pause_failed
@@ -127,7 +144,7 @@ class ChatSession:
         ends the turn. Raises ``SandboxError`` if a cancelled or closed turn
         could not freeze the sandbox.
         """
-        self._plan_state.reset()
+        self._plan_state.reset()  # the flag only: the plan itself carries over
         self._turn = asyncio.current_task()
         reported = None
         try:
@@ -237,7 +254,7 @@ async def open_session(
         await container.start()
         await _commit_baseline(container)
         await container.pause()
-        plan_state = PlanState()
+        plan_state = PlanState(copy.plan)
         descriptions = load_tool_descriptions()
         tools = build_tools(container, interpreter, plan_state, descriptions)
         agent = build_agent(llm, tools, load_system_prompt(), plan_state)

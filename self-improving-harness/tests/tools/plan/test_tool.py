@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -26,6 +27,30 @@ def test_gate_blocks_until_planned_and_again_after_reset(name: str) -> None:
     state.reset()
     assert state.planned is False
     assert check_gate(state, name) == REFUSAL
+
+
+def test_reset_clears_only_the_flag() -> None:
+    state = PlanState()
+    plan(state, "fix the bug", ["read", "fix"], done=1)
+
+    state.reset()
+
+    assert (state.understanding, state.steps, state.done) == (
+        "fix the bug",
+        ["read", "fix"],
+        1,
+    )
+
+
+def test_clear_forgets_everything() -> None:
+    state = PlanState()
+    plan(state, "fix the bug", ["read", "fix"], done=1)
+
+    state.clear()
+
+    assert state.planned is False
+    assert (state.understanding, state.steps, state.done) == ("", [], 0)
+    assert state.text() == ""
 
 
 def test_gate_never_blocks_plan() -> None:
@@ -97,3 +122,78 @@ def test_a_wrongly_typed_plan_records_nothing(
     assert list(reply) == ["error"]
     assert state.planned is False
     assert state.steps == []
+
+
+def test_text_is_the_understanding_and_the_checklist() -> None:
+    state = PlanState()
+    assert state.text() == ""
+
+    plan(state, "fix the bug", ["read", "fix"], done=1)
+
+    assert state.text() == "fix the bug\n\n1. [x] read\n2. [ ] fix"
+
+
+@pytest.mark.parametrize(("done", "open_"), [(0, True), (1, True), (2, False)])
+def test_unfinished_while_steps_remain(done: int, open_: bool) -> None:
+    state = PlanState()
+    assert state.unfinished is False
+
+    plan(state, "u", ["a", "b"], done)
+
+    assert state.unfinished is open_
+
+
+def test_every_plan_call_rewrites_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "plan.md"
+    state = PlanState(path)
+
+    plan(state, "fix the bug", ["read", "fix"])
+    assert path.read_text(encoding="utf-8") == (
+        "# Plan\n\nfix the bug\n\n- [ ] read\n- [ ] fix\n"
+    )
+
+    plan(state, "fix the bug", ["read", "fix"], done=1)
+    assert path.read_text(encoding="utf-8") == (
+        "# Plan\n\nfix the bug\n\n- [x] read\n- [ ] fix\n"
+    )
+
+
+def test_an_invalid_plan_leaves_the_file_alone(tmp_path: Path) -> None:
+    path = tmp_path / "plan.md"
+    state = PlanState(path)
+
+    plan(state, "", ["a"])
+
+    assert not path.exists()
+
+
+def test_a_state_without_a_path_writes_nothing(tmp_path: Path) -> None:
+    reply = plan(PlanState(), "u", ["a"])
+
+    assert list(reply) == ["plan"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_failed_write_is_one_line_in_the_result_and_the_plan_counts(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "plan.md").mkdir()  # cannot be written as a file
+    state = PlanState(tmp_path / "plan.md")
+
+    reply = plan(state, "u", ["a", "b"])
+
+    assert reply["plan"] == "1. [ ] a\n2. [ ] b"
+    assert reply["warning"].startswith("plan.md was not saved: ")
+    assert "\n" not in reply["warning"]
+    assert state.planned is True
+    assert check_gate(state, "bash") is None
+
+
+def test_the_file_holds_braces_and_non_ascii_as_they_are(tmp_path: Path) -> None:
+    state = PlanState(tmp_path / "plan.md")
+
+    plan(state, "use {x} café", ["a {b}"])
+
+    text = (tmp_path / "plan.md").read_text(encoding="utf-8")
+    assert "use {x} café" in text
+    assert "- [ ] a {b}" in text

@@ -14,6 +14,8 @@ from harness.agent.model import build_llm, model_settings
 from harness.agent.session import ChatSession, open_session
 from harness.chat.render import say
 from harness.chat.terminal import run_chat
+from harness.metering.estimate import load_history
+from harness.metering.pricing import lookup_price
 from harness.sandbox.container import SandboxError, ensure_image
 from harness.trace.redact import env_secrets
 from harness.trace.writer import TraceWriter
@@ -52,9 +54,16 @@ def main(argv: list[str] | None = None) -> int:
         say(console, "building the sandbox image if it is missing...")
         image_dir = PROJECT / "image"
         ensure_image(image_dir)
-        llm = build_llm(model_settings(os.environ))
+        settings = model_settings(os.environ)
+        llm = build_llm(settings)
+        # Once, before the chat's event loop runs; a failure only hides the dollars.
+        price = lookup_price(settings.model_id, settings.provider)
+        if price is None:
+            say(console, "price unknown: dollar figures show as $?")
+        traces = PROJECT / "sessions"
+        history = load_history(traces)  # never raises; a missing folder is fine
         started = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-        trace = TraceWriter(PROJECT / "sessions" / f"{started}.jsonl", env_secrets())
+        trace = TraceWriter(traces / f"{started}.jsonl", env_secrets())
 
         def make_session() -> AbstractAsyncContextManager[ChatSession]:
             say(console, f"copying {folder}...")
@@ -66,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
                 sessions_dir=SESSIONS,
             )
 
-        run_chat(make_session, console, trace)
+        run_chat(make_session, console, trace, price=price, history=history)
     except (WorkspaceError, SandboxError, OSError) as error:
         say(console, " ".join(str(error).split()))
         return 2

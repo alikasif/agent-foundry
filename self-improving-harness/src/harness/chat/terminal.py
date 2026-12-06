@@ -7,6 +7,7 @@ session, so input is read synchronously, between turns.
 import asyncio
 import logging
 import signal
+import time
 from collections.abc import Callable, Coroutine, Generator
 from contextlib import AbstractAsyncContextManager, aclosing, contextmanager
 from dataclasses import asdict
@@ -15,14 +16,18 @@ from typing import Any
 from rich.console import Console
 
 from harness.agent.session import ChatSession, SandboxError
+from harness.chat.meter import Meter
 from harness.chat.render import (
     MARK,
     render_applied,
     render_changes,
+    render_current_plan,
     render_diff,
     render_step,
     say,
 )
+from harness.metering.estimate import History
+from harness.metering.pricing import Price
 from harness.trace.writer import TraceWriter
 from harness.workspace.apply import apply_changes
 from harness.workspace.changes import Change, diff_text, find_changes, walk
@@ -33,6 +38,8 @@ _HELP = (
     "/diff   show what changed in the copy",
     "/apply  write the changes into your folder",
     "/reset  start over with a new copy of your folder",
+    "/usage  what this chat has used so far",
+    "/plan   the plan the agent keeps across messages",
     "/exit   leave",
     "Ctrl+C stops the running turn; at the prompt it leaves.",
 )
@@ -47,6 +54,8 @@ def run_chat(
     console: Console,
     trace: TraceWriter,
     read_line: Callable[[str], str] = input,
+    price: Price | None = None,
+    history: History | None = None,
 ) -> None:
     """Chat until the user leaves. The session is closed on every way out.
 
@@ -56,7 +65,7 @@ def run_chat(
     for name in _NOISY:
         logging.getLogger(name).setLevel(logging.CRITICAL + 1)
     runner = asyncio.Runner()
-    chat = _Chat(runner, make_session, console, trace, read_line)
+    chat = _Chat(runner, make_session, console, trace, read_line, price, history)
     try:
         chat.run()
     finally:
@@ -115,12 +124,15 @@ class _Chat:
         console: Console,
         trace: TraceWriter,
         read_line: Callable[[str], str],
+        price: Price | None,
+        history: History | None,
     ) -> None:
         self._runner = runner
         self._make_session = make_session
         self._console = console
         self._trace = trace
         self._read_line = read_line
+        self._meter = Meter(console, trace, price, history)
         self._context: AbstractAsyncContextManager[ChatSession] | None = None
         self._session: ChatSession | None = None
 
@@ -159,6 +171,7 @@ class _Chat:
 
     def _open(self) -> None:
         context = self._make_session()
+        self._meter.new_chat()
 
         async def enter() -> None:
             # Kept here, inside the task: a Ctrl+C cannot come between the two.
@@ -192,6 +205,10 @@ class _Chat:
             self._diff(session)
         elif line == "/apply":
             self._apply(session)
+        elif line == "/usage":
+            self._meter.show_totals()
+        elif line == "/plan":
+            render_current_plan(self._console, session.plan_text)
         elif line == "/reset":
             self._reset(session)
         elif line.startswith("/"):
@@ -200,20 +217,27 @@ class _Chat:
             self._turn(session, line)
 
     def _turn(self, session: ChatSession, message: str) -> None:
+        self._meter.start()
+        ended = "done"
+        started = time.monotonic()
         try:
             self._trace.write("user", data={"text": message})
             _cancellable(self._runner, self._show(session, message))
         except KeyboardInterrupt:
+            ended = "interrupted"
             self._say("interrupted")
             self._trace.write("interrupted")
         except SandboxError as error:  # a cancelled turn that could not freeze it
+            ended = "interrupted"
             self._say(
                 f"interrupted, but the sandbox was not paused: {_one_line(error)}"
                 " - /reset starts a clean one"
             )
         except Exception as error:  # noqa: BLE001 - the chat must go on
+            ended = "failed"
             name = type(error).__name__
             self._say(f"the turn failed: {name}: {_one_line(error)}")
+        self._meter.report(time.monotonic() - started, ended)
         if changes := self._changes(session):
             self._say(f"{len(changes)} files changed - /diff, /apply")
 
@@ -221,7 +245,9 @@ class _Chat:
         async with aclosing(session.send(message)) as steps:
             async for step in steps:
                 self._trace.write(step.kind, step.name, step.data)
+                self._meter.note(step)
                 render_step(self._console, step)
+                self._meter.estimate(step)
 
     def _changes(self, session: ChatSession) -> list[Change] | None:
         """What changed in the copy, or None if that cannot be told."""

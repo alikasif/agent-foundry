@@ -356,3 +356,36 @@ def test_an_empty_folder_gets_a_baseline_too(tmp_path: Path, sessions: Path) -> 
 
     assert asyncio.run(chat_once()) == {"output": "baseline\n", "exit_code": 0}
     assert list(sessions.iterdir()) == []
+
+
+def test_the_plan_file_is_in_the_session_folder_and_goes_with_it(
+    source: Path, sessions: Path
+) -> None:
+    llm = ScriptedLlm(script=turn(1, "bash", command="ls /workspace"))
+
+    async def chat_once() -> tuple[str, Path, Path]:
+        async with opened(llm, source, sessions) as chat:
+            await result(chat)
+            kept = chat.copy.plan.read_text(encoding="utf-8")
+            return kept, chat.copy.plan, chat.copy.root
+
+    kept, plan, root = asyncio.run(chat_once())
+
+    assert kept == "# Plan\n\ndo it\n\n- [ ] run\n"
+    assert plan.parent == root
+    assert not root.exists()
+
+
+def test_a_copy_kept_for_its_changes_keeps_the_plan_file(
+    source: Path, sessions: Path
+) -> None:
+    llm = ScriptedLlm(script=turn(1, "bash", command="echo more >> a.txt"))
+
+    async def chat_once() -> Path:
+        async with opened(llm, source, sessions) as chat:
+            await result(chat)
+            return chat.copy.plan
+
+    plan = asyncio.run(chat_once())
+
+    assert plan.read_text(encoding="utf-8").startswith("# Plan")

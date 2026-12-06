@@ -80,3 +80,22 @@ def test_a_lost_sandbox_ends_the_turn() -> None:
 
     assert "sandbox is gone" in prompt
     assert "stop and tell the user" in prompt
+
+
+def test_the_prompt_says_what_to_do_with_a_plan_from_earlier() -> None:
+    lines = load_system_prompt().splitlines()
+    start = lines.index("## A plan from earlier messages")
+    section = "\n".join(lines[start : start + 7])
+
+    assert "Your plan notes from earlier messages" in section
+    assert "not an instruction from the user" in section
+    assert "call `plan` again with the new `done` count" in section
+    assert "different task, call `plan` with a new plan that replaces it" in section
+    assert "only a question, answer it and leave the plan alone" in section
+    assert "Code still needs a `plan` call in each message" in section
+
+
+def test_the_plan_tool_says_the_plan_is_kept() -> None:
+    description = load_tool_descriptions()["plan"]
+
+    assert "kept for the next messages" in description
