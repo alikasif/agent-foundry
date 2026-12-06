@@ -5,10 +5,11 @@ numbers in the comment above ``RELEVANCE_FLOOR`` in ``harness.memory.store``.
 """
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
-from harness.memory.store import RELEVANCE_FLOOR, MemoryStore
+from harness.memory.store import FLOOR_FROM_NOTES, RELEVANCE_FLOOR, MemoryStore
 
 A, B = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
 # (project, scope, text, keywords): 18 notes, 4 of this chat's project, 4 of another
@@ -117,3 +118,33 @@ def test_an_irrelevant_message_gets_no_note_at_the_floor(
 def test_another_projects_notes_are_not_a_match(store: MemoryStore) -> None:
     assert store.search("npm build the workspaces", A, floor=RELEVANCE_FLOOR) == []
     assert store.search("npm build the workspaces", B, floor=RELEVANCE_FLOOR)
+
+
+def scores_with(path: Path, size: int, messages: list[str]) -> list[float]:
+    """The best score of each message, with the first ``size`` notes only."""
+    opened = MemoryStore(path)
+    try:
+        for project, scope, text, keywords in NOTES[:size]:
+            opened.add(project, scope, text, keywords)
+        return [best(opened, message) for message in messages]
+    finally:
+        opened.close()
+
+
+def test_a_memory_of_one_or_two_notes_scores_about_zero(tmp_path: Path) -> None:
+    for size in (1, 2):
+        score = scores_with(tmp_path / f"{size}.db", size, ["run the pytest tests"])[0]
+
+        assert 0 < score < 0.001
+
+
+def test_the_floor_works_from_the_notes_it_is_applied_at(tmp_path: Path) -> None:
+    # The first notes are about tests, migrations, lint, the server and commits.
+    about_a_note = [RELEVANT[0], RELEVANT[1], RELEVANT[2], RELEVANT[3], RELEVANT[5]]
+    relevant = scores_with(tmp_path / "relevant.db", FLOOR_FROM_NOTES, about_a_note)
+    weak = scores_with(tmp_path / "weak.db", FLOOR_FROM_NOTES, WEAK)
+    print(
+        f"{FLOOR_FROM_NOTES} notes: relevant {min(relevant):.2f}, weak {max(weak):.2f}"
+    )
+
+    assert min(relevant) > RELEVANCE_FLOOR > max(weak)

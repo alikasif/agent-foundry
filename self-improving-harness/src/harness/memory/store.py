@@ -29,8 +29,15 @@ NOTE_SEPARATOR = "\n"  # between the keywords of one note, in the one column
 # Not separable by score: a rare word shared by chance ("a good code of conduct"
 # finds a note on code style, 4.09). That is the price of keyword search; the notes
 # are labelled as possibly outdated, and the keywords an agent writes sharpen it.
-# Scores grow with the number of notes (bm25's idf): look again if memory grows.
 RELEVANCE_FLOOR = 2.0
+# Scores grow with the number of notes in the whole file (bm25's idf, whatever the
+# project), and are about 0 for a memory of 1 or 2 notes (0.000004 for a keyword
+# hit), 1.8 for 3 notes and 3.0 for 4: a floor would hide every note of a young
+# memory, which is the chat after the first. With the first 12 of the notes above:
+# relevant 2.39 to 7.18, weak up to 1.58, so the floor works; with the first 10:
+# relevant from 2.04, weak up to 2.04, so it does not. Below 12 notes in the file,
+# the floor is not applied; at most 5 notes of 300 characters are the price.
+FLOOR_FROM_NOTES = 12
 
 _COLUMNS = "n.id, n.scope, n.text, n.keywords, n.created, n.last_used, n.uses"
 _SCHEMA = (
@@ -238,12 +245,18 @@ class MemoryStore:
     ) -> list[Note]:
         """The notes that match the words of ``text``, best first.
 
-        Only those with a score of at least ``floor``; none for text without
-        words. A search does not count as a use: see ``touch``.
+        Only those with a score of at least ``floor`` (not applied while the file
+        holds fewer than ``FLOOR_FROM_NOTES`` notes: scores say nothing there);
+        none for text without words. A search does not count as a use: see
+        ``touch``.
         """
         query = search_terms(text)
         if not query:
             return []
+        if floor > 0 and self._read("SELECT count(*) FROM notes", ())[0][0] < (
+            FLOOR_FROM_NOTES
+        ):
+            floor = 0.0
         scopes = _stored_scopes(project, scope)
         rows = self._read(
             f"SELECT {_COLUMNS}, -bm25(notes_fts, 1.0, 3.0) AS score "

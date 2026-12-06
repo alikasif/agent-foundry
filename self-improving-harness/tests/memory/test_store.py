@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from harness.memory.store import MemoryStore, MemoryStoreError
+from harness.memory.store import (
+    FLOOR_FROM_NOTES,
+    RELEVANCE_FLOOR,
+    MemoryStore,
+    MemoryStoreError,
+)
 
 A, B = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
 
@@ -124,12 +129,41 @@ def test_search_is_limited(store: MemoryStore) -> None:
     assert len(store.search("pytest", A, limit=3)) == 3
 
 
+def fill(store: MemoryStore, count: int) -> None:
+    """Notes that match nothing the tests search for."""
+    for number in range(count):
+        store.add(B, "project", f"filler{number} about subject{number}", [])
+
+
 def test_search_floor_drops_weak_matches(store: MemoryStore) -> None:
     store.add(A, "project", "pytest runs the tests", [])
+    fill(store, FLOOR_FROM_NOTES)
     best = store.search("pytest", A)[0].score
 
     assert store.search("pytest", A, floor=best + 1) == []
     assert len(store.search("pytest", A, floor=best)) == 1
+
+
+@pytest.mark.parametrize("size", [1, 2, 3, 5, FLOOR_FROM_NOTES - 1])
+def test_a_young_memory_has_no_floor(store: MemoryStore, size: int) -> None:
+    store.add(A, "project", "pytest runs the tests", ["pytest"])
+    fill(store, size - 1)
+
+    found = store.search("how do I run pytest", A, floor=RELEVANCE_FLOOR)
+
+    assert [note.text for note in found] == ["pytest runs the tests"]
+
+
+def test_the_floor_applies_from_the_twelfth_note_of_the_file(
+    store: MemoryStore,
+) -> None:
+    store.add(A, "project", "pytest runs the tests", [])
+    fill(store, FLOOR_FROM_NOTES - 2)
+    assert store.search("pytest", A, floor=100)
+
+    fill(store, 1)
+
+    assert store.search("pytest", A, floor=100) == []
 
 
 def test_search_ties_go_to_the_note_used_most_recently(

@@ -8,7 +8,7 @@ import asyncio
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from harness.memory.store import MemoryStore, MemoryStoreError, Note
+from harness.memory.store import MemoryStore, Note
 from harness.memory.text import SIMILAR_AT, similarity
 
 NOTE_CHARS = 300
@@ -17,6 +17,7 @@ KEYWORD_CHARS = 30
 QUERY_CHARS = 300
 MAX_NOTES = 500  # per scope
 MAX_RECALL = 10
+MAX_ID = 2**63 - 1  # what SQLite can hold; a bigger number is no id
 _SAVE_SCOPES = ("project", "global")
 _FIND_SCOPES = ("all", "project", "global")
 _UNAVAILABLE = "memory is not available right now; go on without it."
@@ -25,8 +26,12 @@ Tool = Callable[..., Coroutine[Any, Any, dict]]
 
 
 def _line(text: str) -> str:
-    """One line, with single spaces: how a note and a keyword are kept."""
-    return " ".join(text.split())
+    """One line, with single spaces: how a note and a keyword are kept.
+
+    A character that is no text (a lone surrogate, which JSON can carry) is
+    replaced: the database could not take it.
+    """
+    return " ".join(text.split()).encode("utf-8", "replace").decode("utf-8")
 
 
 def _checked_note(note: object) -> str | dict:
@@ -63,7 +68,8 @@ def _checked_keywords(keywords: object) -> list[str] | None | dict:
 
 def _checked_id(note_id: object) -> int | dict:
     # A bool is an int to Python, but not an id.
-    if isinstance(note_id, int) and not isinstance(note_id, bool) and note_id >= 1:
+    whole = isinstance(note_id, int) and not isinstance(note_id, bool)
+    if whole and 1 <= note_id <= MAX_ID:
         return note_id
     return {"error": "id must be the whole number of a note, as recall shows it."}
 
@@ -127,7 +133,7 @@ def make_memory_tools(
                     "make room with update (merge notes) or forget, then save again."
                 }
             return {"id": await in_thread(store.add, project, where, text, words or [])}
-        except MemoryStoreError:
+        except Exception:  # noqa: BLE001 - memory must never crash the turn
             return {"error": _UNAVAILABLE}
 
     async def recall(query: str, scope: str = "all", limit: int = 5) -> dict:
@@ -150,7 +156,7 @@ def make_memory_tools(
                 )
             )
             await in_thread(store.touch, project, [note.id for note in found])
-        except MemoryStoreError:
+        except Exception:  # noqa: BLE001 - memory must never crash the turn
             return {"error": _UNAVAILABLE}
         return {"notes": [_shown(note) for note in found]}
 
@@ -166,7 +172,7 @@ def make_memory_tools(
         text, words = _redacted(text, words)
         try:
             changed = await in_thread(store.update, project, note_id, text, words)
-        except MemoryStoreError:
+        except Exception:  # noqa: BLE001 - memory must never crash the turn
             return {"error": _UNAVAILABLE}
         if not changed:
             return {"error": f"note {note_id} not found"}
@@ -178,7 +184,7 @@ def make_memory_tools(
             return note_id
         try:
             gone = await in_thread(store.delete, project, note_id)
-        except MemoryStoreError:
+        except Exception:  # noqa: BLE001 - memory must never crash the turn
             return {"error": _UNAVAILABLE}
         if not gone:
             return {"error": f"note {note_id} not found"}
