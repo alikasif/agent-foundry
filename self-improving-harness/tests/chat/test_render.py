@@ -360,49 +360,64 @@ def search_result(**changes: object) -> Step:
     return Step("tool_result", "web_search", {**data, **changes})
 
 
-def test_a_web_search_call_lists_the_queries_numbered() -> None:
+def test_a_web_search_call_is_one_line_of_the_harness() -> None:
     out = shown(Step("tool_call", "web_search", {"queries": ["a b", "c"]}))
 
-    assert "web_search" in out
-    assert "1. a b" in out and "2. c" in out
+    assert out == f"{MARK}searching the web: a b | c\n"
+
+
+def test_long_queries_and_the_whole_line_are_cut() -> None:
+    out = shown(Step("tool_call", "web_search", {"queries": ["q" * 100] * 5}))
+
+    (line,) = out.splitlines()
+    assert line.startswith(MARK + "searching the web: ")
+    assert "q" * 61 not in line
+    assert len(line) <= len(MARK) + 200
 
 
 @pytest.mark.parametrize("args", [{}, {"queries": "one"}, {"queries": [1, None]}])
 def test_a_wrongly_typed_web_search_call_is_still_shown(args: dict) -> None:
-    assert "web_search" in shown(Step("tool_call", "web_search", args))
+    out = shown(Step("tool_call", "web_search", args))
+
+    assert out.startswith(f"{MARK}searching the web")
 
 
-def test_a_web_search_result_shows_title_url_and_a_short_snippet() -> None:
-    out = shown(search_result())
-
-    assert "Docs" in out and "https://a.dev/x" in out
-    assert 150 <= out.count("z") <= 160  # wrapped, but cut
+def test_a_good_web_search_result_prints_nothing() -> None:
+    assert shown(search_result()) == ""
+    assert shown(search_result(results=[], searches=[])) == ""
 
 
-def test_a_web_search_result_notes_failures_and_errors() -> None:
-    out = shown(search_result(failed=["query 2: timeout"]))
-    assert "query 2: timeout" in out
+def test_failed_queries_and_errors_are_one_short_line_each() -> None:
+    out = shown(search_result(failed=["query 2: timeout", "query 3: HTTP 401"]))
+    assert out == (
+        f"{MARK}search failed: query 2: timeout\n"
+        f"{MARK}search failed: query 3: HTTP 401\n"
+    )
 
     out = shown(Step("tool_result", "web_search", {"error": "limit reached"}))
-    assert "limit reached" in out
+    assert out == f"{MARK}search failed: limit reached\n"
 
 
-@pytest.mark.parametrize("data", [{"results": "x"}, {"results": [1, None]}, {}])
-def test_a_wrongly_shaped_web_search_result_is_still_shown(data: dict) -> None:
-    assert shown(Step("tool_result", "web_search", data))
+@pytest.mark.parametrize(
+    "data", [{"failed": "x"}, {"failed": [1, None]}, {"error": 5}, {}, {"results": 3}]
+)
+def test_a_wrongly_shaped_web_search_result_does_not_crash(data: dict) -> None:
+    shown(Step("tool_result", "web_search", data))
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "ascii"])
-def test_web_text_cannot_pass_as_a_line_of_the_harness(encoding: str) -> None:
-    hit = {"title": FORGED, "url": f"\n{MARK}x \x1b[2J", "snippet": "[bold]y[/bold]"}
-    step = Step("tool_result", "web_search", {"results": [hit], "searches": ["q"]})
+def test_web_search_lines_cannot_be_forged(encoding: str) -> None:
+    step = Step("tool_call", "web_search", {"queries": [f"[bold]x\n{MARK}y \x1b[2J"]})
+    fail = Step("tool_result", "web_search", {"failed": [FORGED], "error": "\x1b[2J"})
 
-    lines = plain(encoding, step)
+    lines = plain(encoding, step, fail)
 
-    assert not any(line.startswith(MARK) for line in lines)
     text = "\n".join(lines)
     assert "\x1b" not in text
-    assert "[bold]y[/bold]" in text
+    assert "[bold]x" in text
+    assert all(line.startswith(MARK) for line in lines if line)
+    # a newline in web text stays on its line, written out
+    assert len([line for line in lines if "searching the web" in line]) == 1
 
 
 def test_the_turn_and_session_lines_show_searches_only_when_there_were_some() -> None:

@@ -30,7 +30,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | 15 | Goal mode (run until done) | missing | **next** |
 | 16 | Memory across chats | missing | every chat starts blank |
 | 17 | Context management | missing | long chats overflow |
-| 18 | Search | done | `web_search` (Tavily, 3-5 query variants merged); needs `TAVILY_API_KEY`; off with `--no-network`; 3 calls per message |
+| 18 | Search | done | `web_search` for any task (Tavily, 3-5 query variants merged; one line on screen, results in the trace); needs `TAVILY_API_KEY`; off with `--no-network`; 3 calls per message |
 | 19 | Subagents | missing | single agent |
 | 20 | Skills, MCP | missing | |
 | 21 | Benchmark: 30+ tasks, pass/fail, train/validation/test split, repeats | missing | needed to prove any improvement |

@@ -27,7 +27,9 @@ from harness.workspace.changes import Change, visible
 _LANGUAGES = {"bash": ("command", "bash"), "python": ("code", "python")}
 _RESULT_KEYS = {"output", "error", "exit_code", "timed_out", "restarted"}
 _THEME = "monokai"
-_SNIPPET_CHARS = 160
+_QUERY_CHARS = 60  # of each query on screen
+_LINE_CHARS = 200  # of the whole search line
+_NOTE_CHARS = 160
 MARK = "sih: "  # starts every line the harness says
 _SAID = "bold magenta"
 
@@ -79,7 +81,7 @@ def _call(console: Console, name: str, args: dict) -> None:
         _panel(console, _plan(args), "plan", "cyan")
         return
     if name == "web_search":
-        _panel(console, _queries(args), name, "blue")
+        say(console, _searching(args))
         return
     key, language = _LANGUAGES.get(name, ("", ""))
     if key in args:
@@ -103,49 +105,29 @@ def _plan(args: dict) -> str:
     return "\n".join(lines)
 
 
-def _queries(args: dict) -> str:
-    """The numbered queries. The model may send any types."""
-    queries = args.get("queries", [])
-    if not isinstance(queries, list):
-        queries = [queries]
-    return "\n".join(f"{number}. {query}" for number, query in enumerate(queries, 1))
-
-
 def _short(text: object, limit: int) -> str:
     """One line of at most ``limit`` characters."""
     line = " ".join(str(text).split())
     return line if len(line) <= limit else line[: limit - 3] + "..."
 
 
-def _hit(number: int, hit: object) -> str:
-    if not isinstance(hit, dict):
-        return f"{number}. {_short(hit, _SNIPPET_CHARS)}"
-    lines = [f"{number}. {_short(hit.get('title', ''), _SNIPPET_CHARS)}"]
-    lines.append(f"   {_short(hit.get('url', ''), _SNIPPET_CHARS)}")
-    if hit.get("snippet"):
-        lines.append(f"   {_short(hit['snippet'], _SNIPPET_CHARS)}")
-    return "\n".join(lines)
+def _searching(args: dict) -> str:
+    """The queries on one line. The model may send any types."""
+    queries = args.get("queries", [])
+    if not isinstance(queries, list):
+        queries = [queries]
+    shown = " | ".join(_short(query, _QUERY_CHARS) for query in queries)
+    return _short(f"searching the web: {shown}", _LINE_CHARS)
 
 
 def _search_result(console: Console, data: dict) -> None:
-    """Sources from the web, each cut short; failures and an error as notes."""
-    results = data.get("results", [])
-    if not isinstance(results, list):
-        results = [results]
-    if results:
-        hits = (_hit(number, hit) for number, hit in enumerate(results, 1))
-        _panel(console, "\n".join(hits), "web_search result", "green")
+    """Nothing if it worked: the agent has the results. Else why it did not."""
     failed = data.get("failed", [])
     notes = [failed] if isinstance(failed, str) else list(failed or [])
     if data.get("error"):
-        _panel(
-            console, "\n".join([str(data["error"]), *map(str, notes)]), "error", "red"
-        )
-    else:
-        for note in notes:
-            say(console, f"search failed: {_short(note, _SNIPPET_CHARS)}")
-    if not results and not data.get("error") and not notes:
-        say(console, "search found nothing")
+        notes.insert(0, data["error"])
+    for note in notes:
+        say(console, f"search failed: {_short(note, _NOTE_CHARS)}")
 
 
 def _fields(data: dict) -> str:

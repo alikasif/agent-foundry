@@ -76,11 +76,15 @@ Ctrl+C was verified during a running turn and during shutdown. It was **not** ve
 at the typing prompt (there it should leave the chat).
 
 ## Web search
-With `TAVILY_API_KEY` in the project's `.env`, the agent gets a `web_search` tool for
-current facts: versions, docs, error messages. It writes 3 to 5 differently-worded
-queries in one call, and the harness merges and ranks the results (top 8, no duplicate
-URLs). You see the queries, then each result as title, URL and a short snippet. It does
-not need a plan, and it reads no pages: to read one, the agent fetches it from the sandbox.
+With `TAVILY_API_KEY` in the project's `.env`, the agent gets a `web_search` tool, to
+widen what it knows: versions, docs, error messages, facts, news. It may use it for any
+kind of task, not only code. It writes 3 to 5 differently-worded queries in one call, and
+the harness merges and ranks the results (top 8, no duplicate URLs). The results are for
+the agent, not for you: the screen shows one line with the queries
+(`sih: searching the web: ...`), and a line if a search failed (a bad key, the limit).
+The results are in the trace, and the agent is asked to give the URLs in its answer when
+it matters. It does not need a plan, and it reads no pages: to read one, the agent fetches
+it from the sandbox.
 
 - **Credits:** each query is 1 Tavily credit, so a call of 5 queries is 5 credits. The
   free plan has 1,000 credits a month. At most 3 `web_search` calls per message.
