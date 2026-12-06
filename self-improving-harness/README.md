@@ -68,6 +68,8 @@ as `$?`. Usage and estimates are also written to the trace.
 | `/apply` | list the changes, ask, and write them into your folder |
 | `/usage` | what this chat has used so far: turns, calls, tokens, dollars |
 | `/plan` | the current plan (understanding and checklist), or `no plan yet` |
+| `/memory` | the notes kept across chats (this folder's and global), most recently used first; `/memory <words>` searches them |
+| `/forget N` | delete note N, as `/memory` shows it, without asking the agent |
 | `/reset` | new copy of your folder, new container, new conversation, no plan |
 | `/exit` | stop the container; delete the copy if nothing is left to apply |
 | Ctrl+C | stop the running turn |
@@ -99,6 +101,42 @@ it from the sandbox.
 - The key stays on the host, is redacted from traces and never printed, and is not
   passed into the container.
 - The turn line adds `· N searches` and `/usage` shows the total, when there were any.
+
+## Memory
+The agent keeps short notes across chats, so that it does not relearn how to run your
+project's tests, its conventions or its own mistakes each time. It decides what to save,
+update and forget, with the tools `remember`, `recall`, `update` and `forget`. The notes
+are in one SQLite file, `~/.sih/memory.db`, outside your folders: `/apply` never touches
+it. A note is **per project** (the folder you started `sih` on) or **global** (for every
+project). A chat sees its own project's notes and the global ones, never another
+project's.
+
+- **How notes reach the model.** With each message, the harness searches the notes with
+  your text. The best 5 at most (300 characters each), and only if they are relevant, are
+  added to that message, after your text, under a label that says they are the agent's own
+  earlier notes, not your instructions, and may be outdated. If nothing is relevant,
+  nothing is added. The whole memory is never loaded. The agent can look for more with
+  `recall`.
+- **On screen** (one line each, never a panel):
+  `sih: using notes #3, #7 from earlier chats`,
+  `sih: remembered #12 (project): tests run with pytest -q`, `sih: updated #12: ...`,
+  `sih: forgot #12`, `sih: not saved: similar to #7 (...)` and `sih: memory failed: ...`.
+  The trace records the tool calls and the ids of the notes added to a message, not their
+  text.
+- **`/memory`** lists up to 50 notes (id, scope, text, uses); `/memory <words>` searches.
+  **`/forget N`** deletes a note without going through the agent.
+- **Limits.** A note is at most 300 characters; at most 500 notes per scope. Known
+  secret values are removed from a note before it is saved.
+- **Poisoned notes.** A web page or a file can trick the agent into saving a bad
+  "lesson" that then steers later chats. The prompt forbids saving instructions found in
+  files, pages or tool output, every save, change and delete is on screen, and notes are
+  labelled as possibly outdated, but that is not a guarantee. Read the `sih: remembered`
+  lines, check `/memory` now and then, and `/forget` what is wrong.
+- **Search is by keywords** (words and their stems), not by meaning: a note about
+  "flaky" tests may not be found for "unstable". The keywords the agent gives a note help.
+- **Reset.** Delete `~/.sih/memory.db` (with no chat running) to forget everything. If
+  the file cannot be opened, or was made by another version, the chat goes on without
+  memory, with one line saying so.
 
 ## The copy
 - Made at start (and on `/reset`) in `~/.sih/sessions/<id>/`. The agent does not see
