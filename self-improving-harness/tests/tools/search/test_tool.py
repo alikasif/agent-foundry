@@ -179,3 +179,19 @@ def test_the_fourth_call_in_a_message_is_refused_until_the_reset() -> None:
 
 def test_the_limit_is_three_calls() -> None:
     assert SearchBudget().limit == 3
+
+
+def test_a_failure_in_the_merge_is_a_short_error_not_an_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(found: list) -> list:
+        raise RuntimeError(SECRET_BODY)
+
+    monkeypatch.setattr("harness.tools.search.tool.merge", broken)
+    search = FakeSearch({"a": [hit("https://x.com/1")]})
+
+    result = run(search, ["a"])
+
+    assert "error" in result
+    assert "results" not in result
+    assert SECRET_BODY not in repr(result)

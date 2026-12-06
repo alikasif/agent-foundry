@@ -11,7 +11,10 @@ SNIPPET_CHARS = 400
 
 def normalize(url: str) -> str:
     """The URL as compared: no fragment, no trailing slash, host in lower case."""
-    parts = urlsplit(url.strip())
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:  # an odd URL from the web: compare it as it is
+        return url.strip()
     query = f"?{parts.query}" if parts.query else ""
     return f"{parts.scheme.lower()}://{parts.netloc.lower()}{parts.path.rstrip('/')}{query}"
 

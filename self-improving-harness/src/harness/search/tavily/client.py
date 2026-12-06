@@ -11,6 +11,16 @@ _URL = "https://api.tavily.com/search"
 _TIMEOUT_S = 15
 _RESULTS = 5
 
+
+class _NoRedirects(request.HTTPRedirectHandler):
+    """urllib would send the ``Authorization`` header on to the redirect target."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None  # the 3xx then surfaces as an ``HTTPError``
+
+
+_OPENER = request.build_opener(_NoRedirects)
+
 # Takes the URL, the headers, the JSON body and a timeout; returns the JSON it
 # served. Tests give a fake.
 Post = Callable[[str, dict[str, str], dict[str, Any], float], Any]
@@ -22,7 +32,7 @@ def post_json(
     """A JSON POST. The reply is parsed; failures are raised as they are."""
     data = json.dumps(body).encode("utf-8")
     req = request.Request(url, data=data, headers=headers, method="POST")
-    with request.urlopen(req, timeout=timeout) as reply:
+    with _OPENER.open(req, timeout=timeout) as reply:
         return json.loads(reply.read())
 
 

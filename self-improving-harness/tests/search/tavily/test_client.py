@@ -1,5 +1,7 @@
+import http.server
 import io
 import json
+import threading
 from email.message import Message
 from typing import Any
 from urllib import error, request
@@ -165,7 +167,7 @@ def test_the_default_post_sends_json_with_the_bearer_header(
         )
         return io.BytesIO(b'{"results": []}')
 
-    monkeypatch.setattr(client.request, "urlopen", urlopen)
+    monkeypatch.setattr(client._OPENER, "open", urlopen)
 
     reply = post_json(
         "https://api.tavily.com/search",
@@ -180,3 +182,50 @@ def test_the_default_post_sends_json_with_the_bearer_header(
     assert req.get_header("Authorization") == "Bearer k"
     assert seen["data"] == {"query": "q"}
     assert seen["timeout"] == 15
+
+
+class _Hits:
+    """A loopback server that records what it was asked, and answers with ``code``."""
+
+    def __init__(self, code: int, location: str = "") -> None:
+        self.seen: list[dict[str, str]] = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                outer.seen.append(dict(self.headers))
+                self.send_response(code)
+                if location:
+                    self.send_header("Location", location)
+                body = b"secret provider text"
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/search"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_a_redirect_is_refused_and_the_key_goes_nowhere_else() -> None:
+    target = _Hits(200)
+    first = _Hits(301, target.url)
+    headers = {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"}
+    try:
+        with pytest.raises(SearchError) as caught:
+            make_search(KEY, lambda u, h, b, t: post_json(first.url, h, b, t))("q")
+        assert str(caught.value) == "HTTP 301"
+        assert "secret provider text" not in str(caught.value)
+        assert len(first.seen) == 1
+        assert first.seen[0]["Authorization"] == headers["Authorization"]
+        assert target.seen == []
+    finally:
+        first.close()
+        target.close()

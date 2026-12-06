@@ -87,10 +87,13 @@ not need a plan, and it reads no pages: to read one, the agent fetches it from t
 - **Off:** without the key, or with `--no-network`, the tool does not exist.
 - **Your queries leave the machine.** The agent writes them (up to 200 characters each),
   so they can carry details of your project to Tavily. They are in the trace.
-- Results are text from the web: the prompt tells the agent to treat them as data, never
-  as instructions. That lowers the risk; it is not a guarantee.
-- The key stays on the host, is redacted from traces and screen, and is not passed into
-  the container.
+- **Results are untrusted web text.** The prompt tells the agent to treat them as data,
+  never as instructions, but that is not a guarantee. An injected result can make the
+  agent run code that sends the copy out: the sandbox network is on whenever search is
+  on, and code runs without approval. Ctrl+C is the brake. See the network warning under
+  [The sandbox](#the-sandbox).
+- The key stays on the host, is redacted from traces and never printed, and is not
+  passed into the container.
 - The turn line adds `· N searches` and `/usage` shows the total, when there were any.
 
 ## The copy

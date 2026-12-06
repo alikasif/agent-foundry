@@ -82,8 +82,12 @@ def make_web_search(
         found = [a for a in answers if not isinstance(a, str)]
         if not found:
             return {"error": "every search failed", "failed": failed}
+        try:
+            merged = merge(found)
+        except Exception:  # noqa: BLE001 - web data must never crash the turn
+            return {"error": "the results could not be read", "failed": failed}
         return {
-            "results": merge(found),
+            "results": merged,
             "searches": [q for q, a in zip(cleaned, answers) if not isinstance(a, str)],
             "failed": failed,
             "note": NOTE,

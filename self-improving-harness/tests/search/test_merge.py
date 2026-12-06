@@ -83,3 +83,13 @@ def test_a_snippet_is_cut_and_its_whitespace_folded() -> None:
 def test_nothing_found_is_an_empty_list() -> None:
     assert merge([]) == []
     assert merge([[], []]) == []
+
+
+def test_an_odd_url_does_not_raise_in_normalize() -> None:
+    assert normalize("  http://[::1/x  ") == "http://[::1/x"
+
+
+def test_an_odd_url_still_comes_through_merge() -> None:
+    merged = merge([[hit("http://[::1/x"), hit("https://a.com/y")]])
+
+    assert {r["url"] for r in merged} == {"http://[::1/x", "https://a.com/y"}

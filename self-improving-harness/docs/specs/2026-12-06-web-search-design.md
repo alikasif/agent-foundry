@@ -33,7 +33,7 @@ src/harness/tools/search/      tool.py            (the tool the model sees)
 ## Terminal, trace, metering
 - The tool call panel shows the queries; the result panel shows `title`, `url` and a short snippet per result, through the existing escaping (`visible`), with markup off.
 - The trace records the tool call and result like any tool (queries included).
-- `TAVILY_API_KEY` joins the secrets redacted from traces and screen output.
+- `TAVILY_API_KEY` joins the secrets redacted from traces; it is never printed.
 - The per-turn line adds `· N searches` when there were any; `/usage` shows the session total; the `turn` trace record gets `searches`.
 
 ## Prompt
@@ -46,6 +46,6 @@ Short additions: use `web_search` for current facts you cannot know (versions, d
 - One real search (checked by hand) returns sensible results and costs credits as documented.
 
 ## Risks
-- **Injection:** result text can try to steer the model. Mitigations: label, prompt rule, no auto-fetch, the agent still cannot act without code that the user sees. Not a guarantee.
+- **Injection:** results are untrusted web text and can try to steer the model. Mitigations: label, prompt rule, no auto-fetch. Not a guarantee: an injected result can make the agent run code that sends the copy out, because the sandbox network is on whenever search is on and code runs without approval. Ctrl+C is the brake. See the network warning in the README's [The sandbox](../../README.md#the-sandbox).
 - **Leaks:** the model writes the queries, so a query can carry project details to Tavily. Capped at 200 characters, in the trace.
 - **Credits:** 5 per lookup; 1,000 free per month (list price after that: $0.008 per credit).
