@@ -1,5 +1,8 @@
 """Every tool the agent gets. A new tool is a folder here and one entry below."""
 
+from collections.abc import Callable, Coroutine
+from typing import Any
+
 from google.adk.tools.base_tool import BaseTool
 
 from harness.sandbox.container import Container
@@ -15,12 +18,16 @@ def build_tools(
     interpreter: Interpreter,
     plan_state: PlanState,
     descriptions: dict[str, str],
+    web_search: Callable[..., Coroutine[Any, Any, dict]] | None = None,
 ) -> list[BaseTool]:
-    functions = {
+    """The tools of one chat. ``web_search`` is left out unless one is given."""
+    functions: dict[str, Callable[..., Coroutine[Any, Any, dict]]] = {
         "plan": make_plan(plan_state),
         "bash": make_bash(container),
         "python": make_python(interpreter),
     }
+    if web_search is not None:
+        functions["web_search"] = web_search
     return [
         DescribedTool(function, descriptions[name])
         for name, function in functions.items()

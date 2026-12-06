@@ -18,7 +18,7 @@ def test_the_prompt_mentions_the_workspace() -> None:
 def test_every_tool_has_a_description() -> None:
     descriptions = load_tool_descriptions()
 
-    assert set(descriptions) == {"plan", "bash", "python"}
+    assert set(descriptions) == {"plan", "bash", "python", "web_search"}
     assert all(descriptions.values())
 
 
@@ -99,3 +99,11 @@ def test_the_plan_tool_says_the_plan_is_kept() -> None:
     description = load_tool_descriptions()["plan"]
 
     assert "kept for the next messages" in description
+
+
+def test_web_search_says_what_it_is_for_and_that_results_are_untrusted() -> None:
+    description = load_tool_descriptions()["web_search"]
+
+    assert "differently-worded" in description
+    assert "untrusted" in description
+    assert len(description.splitlines()) <= 3

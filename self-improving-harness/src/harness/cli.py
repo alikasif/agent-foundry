@@ -17,6 +17,7 @@ from harness.chat.terminal import run_chat
 from harness.metering.estimate import load_history
 from harness.metering.pricing import lookup_price
 from harness.sandbox.container import SandboxError, ensure_image
+from harness.search.registry import build_search
 from harness.trace.redact import env_secrets
 from harness.trace.writer import TraceWriter
 from harness.workspace.source import WorkspaceError, check_source
@@ -60,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         price = lookup_price(settings.model_id, settings.provider)
         if price is None:
             say(console, "price unknown: dollar figures show as $?")
+        search = build_search(os.environ)  # None without a key: no web_search tool
         traces = PROJECT / "sessions"
         history = load_history(traces)  # never raises; a missing folder is fine
         started = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
@@ -73,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
                 network=not args.no_network,
                 image_dir=image_dir,
                 sessions_dir=SESSIONS,
+                search=search,
             )
 
         run_chat(make_session, console, trace, price=price, history=history)

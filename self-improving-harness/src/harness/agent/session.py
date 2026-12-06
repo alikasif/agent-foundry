@@ -2,10 +2,11 @@
 
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Callable, Coroutine, Iterator
 from contextlib import aclosing, asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from google.adk.agents.llm_agent import LlmAgent
 from google.adk.agents.run_config import RunConfig
@@ -26,8 +27,10 @@ from harness.sandbox.container import (
 )
 from harness.sandbox.interpreter import Interpreter
 from harness.sandbox.shell import run_bash
+from harness.search.model import SearchFn
 from harness.tools.plan.tool import PlanState
 from harness.tools.registry import build_tools
+from harness.tools.search.tool import SearchBudget, make_web_search
 from harness.workspace.changes import find_changes
 from harness.workspace.snapshot import SessionCopy, create_copy, remove_copy
 
@@ -105,6 +108,7 @@ class ChatSession:
         max_llm_calls: int = 30,
         container: Container | None = None,
         copy: SessionCopy | None = None,
+        search_budget: SearchBudget | None = None,
     ) -> None:
         self._runner = Runner(
             app_name=_APP,
@@ -114,6 +118,7 @@ class ChatSession:
         )
         self._session_id = uuid.uuid4().hex
         self._plan_state = plan_state
+        self._search_budget = search_budget
         self._run_config = RunConfig(max_llm_calls=max_llm_calls)
         self._container = container
         self._copy = copy
@@ -145,6 +150,8 @@ class ChatSession:
         could not freeze the sandbox.
         """
         self._plan_state.reset()  # the flag only: the plan itself carries over
+        if self._search_budget is not None:
+            self._search_budget.reset()
         self._turn = asyncio.current_task()
         reported = None
         try:
@@ -235,11 +242,30 @@ async def _release(
         remove_copy(copy)
 
 
+def _web_search(
+    search: SearchFn | None, network: bool, budget: SearchBudget
+) -> Callable[..., Coroutine[Any, Any, dict]] | None:
+    """The ``web_search`` tool; None, so the model never sees it, without a search
+    function (no key) or with ``--no-network``."""
+    if search is None or not network:
+        return None
+    return make_web_search(search, budget)
+
+
 @asynccontextmanager
 async def open_session(
-    llm: BaseLlm, source: Path, *, network: bool, image_dir: Path, sessions_dir: Path
+    llm: BaseLlm,
+    source: Path,
+    *,
+    network: bool,
+    image_dir: Path,
+    sessions_dir: Path,
+    search: SearchFn | None = None,
 ) -> AsyncGenerator[ChatSession]:
     """A chat about a copy of ``source``, in a sandbox of its own.
+
+    ``search`` runs web searches for the ``web_search`` tool; it is used only with
+    ``network``.
 
     May be entered and left from different tasks of one event loop. On leaving,
     the copy is removed unless it holds changes.
@@ -256,9 +282,15 @@ async def open_session(
         await container.pause()
         plan_state = PlanState(copy.plan)
         descriptions = load_tool_descriptions()
-        tools = build_tools(container, interpreter, plan_state, descriptions)
+        budget = SearchBudget()
+        web_search = _web_search(search, network, budget)
+        tools = build_tools(
+            container, interpreter, plan_state, descriptions, web_search
+        )
         agent = build_agent(llm, tools, load_system_prompt(), plan_state)
-        chat = ChatSession(agent, plan_state, container=container, copy=copy)
+        chat = ChatSession(
+            agent, plan_state, container=container, copy=copy, search_budget=budget
+        )
         yield chat
     finally:
         try:

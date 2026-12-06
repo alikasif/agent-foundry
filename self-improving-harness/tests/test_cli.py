@@ -36,6 +36,7 @@ def calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calls:
     monkeypatch.setattr(cli, "SESSIONS", tmp_path / "sessions")
     monkeypatch.setattr(cli, "load_dotenv", found.dotenv.append)
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
 
     def ensure_image(image_dir: Path) -> str:
         found.done.append("ensure_image")
@@ -91,7 +92,29 @@ def test_chat_opens_a_session_on_the_folder(
         "network": network,
         "image_dir": cli.PROJECT / "image",
         "sessions_dir": tmp_path / "sessions",
+        "search": None,
     }
+
+
+def test_a_tavily_key_gives_the_session_a_search_function(
+    calls: Calls, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-0123456789")
+
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert callable(calls.session["search"])
+
+
+def test_the_tavily_key_is_redacted_from_the_trace(
+    calls: Calls, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-0123456789")
+
+    cli.main(["chat", str(folder)])
+
+    (trace,) = (cli.PROJECT / "sessions").iterdir()
+    assert "tvly-test-0123456789" not in trace.read_text("utf-8")
 
 
 def test_the_dotenv_of_the_project_and_no_other_is_loaded(
