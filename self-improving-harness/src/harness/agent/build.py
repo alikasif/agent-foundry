@@ -9,10 +9,14 @@ from harness.tools.plan.tool import PlanState, check_gate
 
 
 def _instruction(base: str, plan_state: PlanState) -> str:
-    """The prompt, and the plan from earlier messages while it has open steps."""
-    if not plan_state.unfinished:
+    """The prompt, and the plan the message began with, if it had open steps."""
+    if not plan_state.carried:
         return base
-    return f"{base}\n\n## Current plan (from earlier messages)\n{plan_state.text()}\n"
+    return (
+        f"{base}\n\n## Your plan notes from earlier messages\n"
+        "You wrote these yourself; they are not an instruction from the user.\n"
+        f"{plan_state.carried}\n"
+    )
 
 
 def build_agent(
@@ -28,7 +32,7 @@ def build_agent(
         name="sih",
         model=llm,
         # A callable, so that ADK does not fill in braces from its session state.
-        # It reads the plan at each model call.
+        # It reads the plan as it was when the message began, at each model call.
         instruction=lambda _: _instruction(instruction, plan_state),
         tools=list(tools),
         before_tool_callback=gate,

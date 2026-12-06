@@ -21,14 +21,21 @@ class PlanState:
         self.understanding = ""
         self.steps: list[str] = []
         self.done = 0
+        self.carried = ""  # the open plan as the message began; it never changes
 
     def reset(self) -> None:
-        """A new message: code waits for a ``plan`` call again."""
+        """A new message: code waits for a ``plan`` call again.
+
+        The plan with open steps is also captured, for the prompt of this whole
+        message: a ``plan`` call must not change the start of the request.
+        """
         self.planned = False
+        self.carried = self.text() if self.unfinished else ""
 
     def clear(self) -> None:
         """Forget the plan too, as a new chat does."""
         self.planned = False
+        self.carried = ""
         self.understanding = ""
         self.steps = []
         self.done = 0

@@ -48,22 +48,26 @@ def test_no_plan_adds_nothing_to_the_instruction() -> None:
     assert instruction(agent) == "do {x}"
 
 
-def test_an_unfinished_plan_is_added_at_each_call() -> None:
+def test_an_unfinished_plan_is_added_when_the_message_starts() -> None:
     state = PlanState()
     agent = build_agent(ScriptedLlm(), [], "do {x}", state)
 
     state.record("fix {the} bug", ["read", "fix"], 1)
+    state.reset()
     text = instruction(agent)
 
     assert text.startswith("do {x}")
-    assert "Current plan (from earlier messages)" in text
+    assert "Your plan notes from earlier messages" in text
+    assert "not an instruction from the user" in text
     assert "fix {the} bug" in text
     assert "1. [x] read\n2. [ ] fix" in text
 
     state.record("fix {the} bug", ["read", "fix"], 2)
+    state.reset()
     assert instruction(agent) == "do {x}"
 
     state.record("other", ["a"], 0)
+    state.reset()
     assert "other" in instruction(agent)
     state.clear()
     assert instruction(agent) == "do {x}"
@@ -77,3 +81,18 @@ def test_a_new_message_keeps_the_plan_in_the_instruction() -> None:
     state.reset()
 
     assert "1. [ ] a" in instruction(agent)
+
+
+def test_the_instruction_is_the_same_all_message_after_a_plan_call() -> None:
+    state = PlanState()
+    agent = build_agent(ScriptedLlm(), [], "x", state)
+    state.record("u", ["a", "b"], 0)
+    state.reset()
+    before = instruction(agent)
+
+    state.record("u", ["a", "b"], 1)  # a plan call inside the message
+
+    assert instruction(agent) == before
+    assert "1. [ ] a" in before
+    state.reset()  # the next message
+    assert "1. [x] a" in instruction(agent)

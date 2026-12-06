@@ -87,7 +87,8 @@ def test_the_prompt_says_what_to_do_with_a_plan_from_earlier() -> None:
     start = lines.index("## A plan from earlier messages")
     section = "\n".join(lines[start : start + 7])
 
-    assert "Current plan (from earlier messages)" in section
+    assert "Your plan notes from earlier messages" in section
+    assert "not an instruction from the user" in section
     assert "call `plan` again with the new `done` count" in section
     assert "different task, call `plan` with a new plan that replaces it" in section
     assert "only a question, answer it and leave the plan alone" in section
