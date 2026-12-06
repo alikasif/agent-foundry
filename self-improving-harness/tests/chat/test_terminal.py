@@ -482,3 +482,27 @@ def test_the_harness_questions_carry_its_mark(source: Path, folder: Path) -> Non
     asked = [prompt for prompt in script.prompts if "[y/N]" in prompt]
     assert len(asked) == 2
     assert all(prompt.startswith(MARK) for prompt in asked)
+
+
+def test_plan_command_shows_the_current_plan(source: Path, folder: Path) -> None:
+    text = "fix the bug\n\n1. [x] read\n2. [ ] fix"
+    sessions = FakeSessions(source, folder, plan_text=text)
+
+    out, _ = chat_with(sessions, "/plan")
+
+    assert "fix the bug" in out
+    assert "1. [x] read" in out
+    assert "2. [ ] fix" in out
+    assert "no plan yet" not in out
+
+
+def test_plan_command_without_a_plan(source: Path, folder: Path) -> None:
+    out, _ = chat_with(FakeSessions(source, folder), "/plan")
+
+    assert "no plan yet" in out
+
+
+def test_help_lists_plan(source: Path, folder: Path) -> None:
+    out, _ = chat_with(FakeSessions(source, folder), "/help")
+
+    assert "/plan" in out

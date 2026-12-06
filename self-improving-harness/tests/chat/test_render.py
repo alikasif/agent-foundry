@@ -8,6 +8,7 @@ from harness.chat.render import (
     MARK,
     render_applied,
     render_changes,
+    render_current_plan,
     render_diff,
     render_estimate,
     render_step,
@@ -333,3 +334,21 @@ def test_the_estimate_in_the_turn_line_with_an_unknown_price() -> None:
     render_turn(console, Usage(1, 10, 2, 0), None, 0.2, guess)
 
     assert out.getvalue().endswith("· 0s · estimate was ~6 calls, $?\n")
+
+
+def test_the_current_plan_is_shown_in_a_panel_or_said_to_be_missing() -> None:
+    console, out = make_console()
+    render_current_plan(console, "fix [the] bug\n\n1. [x] read\n2. [ ] fix")
+    render_current_plan(console, "")
+
+    shown_text = out.getvalue()
+    assert "plan" in shown_text
+    assert "fix [the] bug" in shown_text
+    assert "2. [ ] fix" in shown_text
+    assert shown_text.count("no plan yet") == 1
+
+
+def test_a_plan_that_could_not_be_saved_is_said() -> None:
+    step = Step("tool_result", "plan", {"plan": "1. [ ] a", "warning": "not saved"})
+
+    assert "not saved" in shown(step)

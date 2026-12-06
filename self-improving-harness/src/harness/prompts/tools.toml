@@ -1,5 +1,5 @@
 plan = """
-Record what you understood and the steps you will take; the user sees them. Needed before the first `bash` or `python` call of each message that needs code, not for a reply in text. Call it again when the steps change or to mark progress. `done` is how many steps are finished, counted from the first. It runs nothing and does not wait for approval.
+Record what you understood and the steps you will take; the user sees them. Needed before the first `bash` or `python` call of each message that needs code, not for a reply in text. Call it again when the steps change or to mark progress. The plan is kept for the next messages: call it again to continue it with the new `done`, or to replace it. `done` is how many steps are finished, counted from the first. It runs nothing and does not wait for approval.
 """
 
 bash = """

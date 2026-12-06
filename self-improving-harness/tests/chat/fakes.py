@@ -28,6 +28,7 @@ class FakeChat:
         self.sent: list[str] = []
         self._turn = turn
         self.pause_failed = False
+        self.plan_text = ""
 
     async def send(self, message: str) -> AsyncGenerator[Step]:
         self.sent.append(message)
@@ -48,7 +49,9 @@ class FakeSessions:
         turn: Turn | None = None,
         on_close: Callable[[], Awaitable[None]] | None = None,
         steps: list[Step] | None = None,
+        plan_text: str = "",
     ) -> None:
+        self.plan_text = plan_text
         self.source = source
         self.folder = folder
         self.turn = turn
@@ -62,6 +65,7 @@ class FakeSessions:
     async def __call__(self) -> AsyncGenerator[FakeChat]:
         self.loops.add(asyncio.get_running_loop())
         chat = FakeChat(create_copy(self.source, self.folder), self.turn, self.steps)
+        chat.plan_text = self.plan_text
         self.opened.append(chat)
         try:
             yield chat

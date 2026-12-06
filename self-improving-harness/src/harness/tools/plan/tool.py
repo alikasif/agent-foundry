@@ -1,6 +1,7 @@
 """The plan for the current message, and the gate that code waits behind."""
 
 from collections.abc import Callable, Coroutine
+from pathlib import Path
 from typing import Any
 
 _GATED = ("bash", "python")
@@ -8,15 +9,28 @@ _REFUSAL = "Call plan first: say what you understood and list the steps."
 
 
 class PlanState:
-    """What was planned since the last ``reset``."""
+    """The plan of the chat, and whether one was made for the current message.
 
-    def __init__(self) -> None:
-        self.reset()
+    The plan is kept across messages; ``reset`` clears only the flag that the gate
+    reads. With a ``path``, every plan is also written there as a checklist.
+    """
 
-    def reset(self) -> None:
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path
         self.planned = False
         self.understanding = ""
         self.steps: list[str] = []
+        self.done = 0
+
+    def reset(self) -> None:
+        """A new message: code waits for a ``plan`` call again."""
+        self.planned = False
+
+    def clear(self) -> None:
+        """Forget the plan too, as a new chat does."""
+        self.planned = False
+        self.understanding = ""
+        self.steps = []
         self.done = 0
 
     def record(self, understanding: str, steps: list[str], done: int) -> None:
@@ -24,6 +38,39 @@ class PlanState:
         self.understanding = understanding
         self.steps = list(steps)
         self.done = done
+
+    @property
+    def unfinished(self) -> bool:
+        return self.done < len(self.steps)
+
+    def checklist(self) -> str:
+        """The numbered steps, finished ones marked."""
+        return "\n".join(
+            f"{number}. [{'x' if number <= self.done else ' '}] {step}"
+            for number, step in enumerate(self.steps, 1)
+        )
+
+    def text(self) -> str:
+        """The understanding above the checklist; empty when there is no plan."""
+        if not self.steps:
+            return ""
+        return f"{self.understanding}\n\n{self.checklist()}"
+
+    def save(self) -> str | None:
+        """Write the file, if there is a path. The error as one line, or None."""
+        if self._path is None:
+            return None
+        boxes = "\n".join(
+            f"- [{'x' if number <= self.done else ' '}] {step}"
+            for number, step in enumerate(self.steps, 1)
+        )
+        try:
+            self._path.write_text(
+                f"# Plan\n\n{self.understanding}\n\n{boxes}\n", encoding="utf-8"
+            )
+        except OSError as error:
+            return f"plan.md was not saved: {' '.join(str(error).split())}"
+        return None
 
 
 def check_gate(state: PlanState, tool_name: str) -> dict | None:
@@ -57,10 +104,9 @@ def make_plan(state: PlanState) -> Callable[..., Coroutine[Any, Any, dict]]:
         if problem is not None:
             return {"error": problem}
         state.record(understanding, steps, done)
-        lines = [
-            f"{number}. [{'x' if number <= done else ' '}] {step}"
-            for number, step in enumerate(steps, 1)
-        ]
-        return {"plan": "\n".join(lines)}
+        reply = {"plan": state.checklist()}
+        if (warning := state.save()) is not None:
+            reply["warning"] = warning
+        return reply
 
     return plan

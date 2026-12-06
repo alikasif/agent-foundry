@@ -35,3 +35,45 @@ def test_the_gate_follows_the_plan_state() -> None:
     assert "error" in gate(**asked)
     state.record("u", ["s"], 0)
     assert gate(**asked) is None
+
+
+def instruction(agent: Any) -> str:
+    return agent.instruction(None)
+
+
+def test_no_plan_adds_nothing_to_the_instruction() -> None:
+    state = PlanState()
+    agent = build_agent(ScriptedLlm(), [], "do {x}", state)
+
+    assert instruction(agent) == "do {x}"
+
+
+def test_an_unfinished_plan_is_added_at_each_call() -> None:
+    state = PlanState()
+    agent = build_agent(ScriptedLlm(), [], "do {x}", state)
+
+    state.record("fix {the} bug", ["read", "fix"], 1)
+    text = instruction(agent)
+
+    assert text.startswith("do {x}")
+    assert "Current plan (from earlier messages)" in text
+    assert "fix {the} bug" in text
+    assert "1. [x] read\n2. [ ] fix" in text
+
+    state.record("fix {the} bug", ["read", "fix"], 2)
+    assert instruction(agent) == "do {x}"
+
+    state.record("other", ["a"], 0)
+    assert "other" in instruction(agent)
+    state.clear()
+    assert instruction(agent) == "do {x}"
+
+
+def test_a_new_message_keeps_the_plan_in_the_instruction() -> None:
+    state = PlanState()
+    agent = build_agent(ScriptedLlm(), [], "x", state)
+    state.record("u", ["a"], 0)
+
+    state.reset()
+
+    assert "1. [ ] a" in instruction(agent)

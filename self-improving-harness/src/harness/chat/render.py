@@ -65,6 +65,8 @@ def render_step(console: Console, step: Step) -> None:
     elif step.name == "plan":  # the call has shown it; only a refusal is news
         if "error" in data:
             _panel(console, data["error"], "plan refused", "red")
+        elif "warning" in data:
+            say(console, str(data["warning"]))
     else:
         _result(console, step.name, data)
 
@@ -171,6 +173,14 @@ def render_estimate(console: Console, estimate: Estimate) -> None:
         f" · {_approx_cost(estimate.cost)} · {_approx_time(estimate.seconds)}"
         f" ({source})",
     )
+
+
+def render_current_plan(console: Console, text: str) -> None:
+    """The plan kept across messages, as ``PlanState.text`` has it, or none."""
+    if text:
+        _panel(console, text, "plan", "blue")
+    else:
+        say(console, "no plan yet")
 
 
 def render_totals(

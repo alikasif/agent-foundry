@@ -13,7 +13,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | # | Planned capability | State | What exists / what is missing |
 |---|---|---|---|
 | 1 | Coding harness, simple first | done | `sih chat <folder>` |
-| 2 | Claude Code-style terminal | done | `/diff`, `/apply`, `/reset`, `/exit`, Ctrl+C |
+| 2 | Claude Code-style terminal | done | `/diff`, `/apply`, `/usage`, `/plan`, `/reset`, `/exit`, Ctrl+C |
 | 3 | Understand the request, then plan | done | plan gate; plan quality depends on the model |
 | 4 | Bash + persistent Python (CodeAct) | done | `bash`, `python` tools |
 | 5 | Agent decides when to use code | done | by prompt; 3 live checks passed |
@@ -24,8 +24,9 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | 10 | ADK, LiteLLM, OpenRouter, Python | done | SQLite was chosen but is unused |
 | 11 | Self-verification | partial | asked for in the prompt; not enforced |
 | 12 | Hooks / middleware | partial | only the plan gate |
-| 13 | Planning for long tasks | partial | per message only; no saved plan |
-| 14 | Cost metering | partial | 30-call limit; calls and tokens not recorded |
+| 13 | Planning for long tasks | done | plan kept across messages, shown to the agent, `plan.md` in the session folder, `/plan` |
+| 14 | Cost metering | done | tokens, dollars and time per turn and per chat (`/usage`), in the trace; no spending cap |
+| 14a | Cost and time estimate with the plan | done | host-computed line under each plan; defaults, then learned from past turns; rough |
 | 15 | Goal mode (run until done) | missing | **next** |
 | 16 | Memory across chats | missing | every chat starts blank |
 | 17 | Context management | missing | long chats overflow |

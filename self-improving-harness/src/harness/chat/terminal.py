@@ -20,6 +20,7 @@ from harness.chat.render import (
     MARK,
     render_applied,
     render_changes,
+    render_current_plan,
     render_diff,
     render_estimate,
     render_step,
@@ -47,6 +48,7 @@ _HELP = (
     "/apply  write the changes into your folder",
     "/reset  start over with a new copy of your folder",
     "/usage  what this chat has used so far",
+    "/plan   the plan the agent keeps across messages",
     "/exit   leave",
     "Ctrl+C stops the running turn; at the prompt it leaves.",
 )
@@ -223,6 +225,8 @@ class _Chat:
             render_totals(
                 self._console, self._total, cost(self._price, self._total), self._turns
             )
+        elif line == "/plan":
+            render_current_plan(self._console, session.plan_text)
         elif line == "/reset":
             self._reset(session)
         elif line.startswith("/"):

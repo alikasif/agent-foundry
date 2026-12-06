@@ -42,12 +42,30 @@ Type what you want. For work that needs code the agent first shows a **plan** (w
 understood and the steps), then runs without waiting. Plain questions are just answered.
 At most 30 model calls per message.
 
+The plan is kept across messages: the agent sees its unfinished steps in the next
+message and continues them, replaces them for a new task, or leaves them alone for a
+question. Every plan is also written to `plan.md` in the session folder
+(`~/.sih/sessions/<id>/plan.md`, next to `work/` and `base/`): the container cannot
+reach it and `/apply` never copies it. It is removed with the copy.
+
+Under each plan you see a rough **estimate**, for example
+`estimate: ~6 calls · ~45k in / 2k out · ~$0.016 · ~1.5 min (rough)`. It is computed by
+the program from defaults, and from your past turns once there are 5 or more
+(`from N past turns`). It can be off by 2-3x, and the time is a minimum: slow commands
+are not predicted. After each message a line says what it used, for example
+`used: 7 calls · 52,130 in / 2,410 out · $0.019 · 1m 12s`. The dollars come from the
+list price of the pinned provider on OpenRouter, fetched once at start (one public
+request, nothing about you or your project is sent); if it cannot be fetched they show
+as `$?`. Usage and estimates are also written to the trace.
+
 | Command | Does |
 |---|---|
 | `/help` | list the commands |
 | `/diff` | show what changed in the copy |
 | `/apply` | list the changes, ask, and write them into your folder |
-| `/reset` | new copy of your folder, new container, new conversation |
+| `/usage` | what this chat has used so far: turns, calls, tokens, dollars |
+| `/plan` | the current plan (understanding and checklist), or `no plan yet` |
+| `/reset` | new copy of your folder, new container, new conversation, no plan |
 | `/exit` | stop the container; delete the copy if nothing is left to apply |
 | Ctrl+C | stop the running turn |
 

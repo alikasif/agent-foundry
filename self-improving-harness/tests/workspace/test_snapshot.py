@@ -26,6 +26,7 @@ def test_work_and_base_hold_the_listed_files(
 
     assert copy.root.parent == (tmp_path / "sessions").resolve()
     assert (copy.work, copy.base) == (copy.root / "work", copy.root / "base")
+    assert copy.plan == copy.root / "plan.md"
     assert copy.source == project.resolve()
     assert tree(copy.work) == tree(copy.base) == {"a b/c.py": b"one\r\n"}
     assert copy.skipped == [".env"]
@@ -117,6 +118,26 @@ def test_remove_refuses_a_link_to_a_session(
         remove_copy(SessionCopy(tmp_path / "alias", project))
 
     assert tree(copy.work) == {"a.txt": b"x\n"}
+
+
+def test_remove_takes_the_plan_file_with_the_copy(make_copy: MakeCopy) -> None:
+    copy = make_copy()
+    put(copy.root / "plan.md")
+
+    remove_copy(copy)
+
+    assert not copy.root.exists()
+
+
+def test_remove_refuses_a_plan_file_without_the_marker(project: Path) -> None:
+    put(project / "plan.md")
+    put(project / "work" / "a.txt")
+
+    with pytest.raises(WorkspaceError, match="not a session folder"):
+        remove_copy(SessionCopy(project, project))
+
+    assert (project / "plan.md").exists()
+    assert (project / "work" / "a.txt").exists()
 
 
 def test_remove_leaves_what_it_did_not_make(make_copy: MakeCopy) -> None:

@@ -128,6 +128,11 @@ class ChatSession:
         return self._copy
 
     @property
+    def plan_text(self) -> str:
+        """The current plan, as the model made it; empty if there is none."""
+        return self._plan_state.text()
+
+    @property
     def pause_failed(self) -> bool:
         """Whether the sandbox ever failed to freeze: code may still run there."""
         return self._pause_failed
@@ -139,7 +144,7 @@ class ChatSession:
         ends the turn. Raises ``SandboxError`` if a cancelled or closed turn
         could not freeze the sandbox.
         """
-        self._plan_state.reset()
+        self._plan_state.reset()  # the flag only: the plan itself carries over
         self._turn = asyncio.current_task()
         reported = None
         try:
@@ -249,7 +254,7 @@ async def open_session(
         await container.start()
         await _commit_baseline(container)
         await container.pause()
-        plan_state = PlanState()
+        plan_state = PlanState(copy.plan)
         descriptions = load_tool_descriptions()
         tools = build_tools(container, interpreter, plan_state, descriptions)
         agent = build_agent(llm, tools, load_system_prompt(), plan_state)
