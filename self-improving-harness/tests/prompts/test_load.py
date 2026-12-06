@@ -18,7 +18,16 @@ def test_the_prompt_mentions_the_workspace() -> None:
 def test_every_tool_has_a_description() -> None:
     descriptions = load_tool_descriptions()
 
-    assert set(descriptions) == {"plan", "bash", "python", "web_search"}
+    assert set(descriptions) == {
+        "plan",
+        "bash",
+        "python",
+        "web_search",
+        "remember",
+        "recall",
+        "update",
+        "forget",
+    }
     assert all(descriptions.values())
 
 

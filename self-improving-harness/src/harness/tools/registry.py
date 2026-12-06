@@ -19,8 +19,13 @@ def build_tools(
     plan_state: PlanState,
     descriptions: dict[str, str],
     web_search: Callable[..., Coroutine[Any, Any, dict]] | None = None,
+    memory: dict[str, Callable[..., Coroutine[Any, Any, dict]]] | None = None,
 ) -> list[BaseTool]:
-    """The tools of one chat. ``web_search`` is left out unless one is given."""
+    """The tools of one chat.
+
+    ``web_search`` is left out unless one is given, and so are the memory tools
+    (``remember``, ``recall``, ``update``, ``forget``): all four or none.
+    """
     functions: dict[str, Callable[..., Coroutine[Any, Any, dict]]] = {
         "plan": make_plan(plan_state),
         "bash": make_bash(container),
@@ -28,6 +33,7 @@ def build_tools(
     }
     if web_search is not None:
         functions["web_search"] = web_search
+    functions.update(memory or {})
     return [
         DescribedTool(function, descriptions[name])
         for name, function in functions.items()

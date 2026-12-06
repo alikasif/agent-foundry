@@ -17,6 +17,7 @@ from google.adk.sessions.in_memory_session_service import InMemorySessionService
 from google.genai import types
 
 from harness.agent.build import build_agent
+from harness.memory.store import MemoryStore
 from harness.prompts.load import load_system_prompt, load_tool_descriptions
 from harness.sandbox.channel import finish
 from harness.sandbox.container import (
@@ -28,6 +29,7 @@ from harness.sandbox.container import (
 from harness.sandbox.interpreter import Interpreter
 from harness.sandbox.shell import run_bash
 from harness.search.model import SearchFn
+from harness.tools.memory.tool import make_memory_tools
 from harness.tools.plan.tool import PlanState
 from harness.tools.registry import build_tools
 from harness.tools.search.tool import SearchBudget, make_web_search
@@ -252,6 +254,17 @@ def _web_search(
     return make_web_search(search, budget)
 
 
+def _memory_tools(
+    memory: MemoryStore | None, project: str | None, redact: Callable[[str], str] | None
+) -> dict[str, Callable[..., Coroutine[Any, Any, dict]]] | None:
+    """The four memory tools; None, so the model never sees them, without a store."""
+    if memory is None:
+        return None
+    if not project or redact is None:
+        raise ValueError("memory needs the key of the project and a redact function")
+    return make_memory_tools(memory, project, redact)
+
+
 @asynccontextmanager
 async def open_session(
     llm: BaseLlm,
@@ -261,15 +274,21 @@ async def open_session(
     image_dir: Path,
     sessions_dir: Path,
     search: SearchFn | None = None,
+    memory: MemoryStore | None = None,
+    project: str | None = None,
+    redact: Callable[[str], str] | None = None,
 ) -> AsyncGenerator[ChatSession]:
     """A chat about a copy of ``source``, in a sandbox of its own.
 
     ``search`` runs web searches for the ``web_search`` tool; it is used only with
-    ``network``.
+    ``network``. ``memory`` holds the notes of the chat's ``project`` (its key):
+    the ``remember``, ``recall``, ``update`` and ``forget`` tools exist only with
+    it, and ``redact`` removes secrets from what they save.
 
     May be entered and left from different tasks of one event loop. On leaving,
     the copy is removed unless it holds changes.
     """
+    memory_tools = _memory_tools(memory, project, redact)
     image = ensure_image(image_dir)
     copy = create_copy(source, sessions_dir)
     container = Container(ContainerSpec(image, copy.work, network=network))
@@ -285,7 +304,7 @@ async def open_session(
         budget = SearchBudget()
         web_search = _web_search(search, network, budget)
         tools = build_tools(
-            container, interpreter, plan_state, descriptions, web_search
+            container, interpreter, plan_state, descriptions, web_search, memory_tools
         )
         agent = build_agent(llm, tools, load_system_prompt(), plan_state)
         chat = ChatSession(
