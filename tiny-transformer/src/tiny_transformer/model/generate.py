@@ -91,8 +91,11 @@ def generate(
             probs = probabilities(last_scores)  # (vocab,)
             token_id = pick(probs)
 
-            cached_tokens, cache_bytes = 0, 0
+            cached_tokens = 0
+            cache_bytes = 0
             if use_cache:
+                # Keep the cache for the next pass. Without this, `cache` stays None
+                # and the whole text is fed in again.
                 cache = new_cache
                 cached_tokens, cache_bytes = cache_size(new_cache)
             answer.append(

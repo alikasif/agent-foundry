@@ -11,9 +11,6 @@ PROMPT = [3, 1, 4, 1, 5]
 def make_model() -> TinyGPT:
     torch.manual_seed(0)
     model = TinyGPT(Config(vocab_size=VOCAB))
-    # A fresh model has tiny weights, so every pick would look the same.
-    for parameter in model.parameters():
-        parameter.data = torch.randn_like(parameter) * 0.3
     return model
 
 
@@ -23,6 +20,7 @@ def always_one(probs: Tensor) -> int:
 
 
 def test_probabilities_match_torch_softmax():
+    torch.manual_seed(0)
     scores = torch.randn(3, VOCAB)
     assert torch.allclose(probabilities(scores), torch.softmax(scores, dim=-1))
 
@@ -32,6 +30,7 @@ def test_pick_top_takes_the_biggest_probability():
 
 
 def test_random_pick_repeats_with_same_seed():
+    torch.manual_seed(0)
     probs = probabilities(torch.randn(VOCAB))
     first = torch.Generator().manual_seed(7)
     second = torch.Generator().manual_seed(7)
@@ -44,7 +43,9 @@ def test_cached_generation_matches_uncached():
     model = make_model()
     with_cache = generate(model, PROMPT, use_cache=True)
     without_cache = generate(model, PROMPT, use_cache=False)
-    assert [t.token_id for t in with_cache] == [t.token_id for t in without_cache]
+    cached_ids = [t.token_id for t in with_cache]
+    assert cached_ids == [t.token_id for t in without_cache]
+    assert len(set(cached_ids)) > 1  # the ids vary, so the match means something
     for cached, uncached in zip(with_cache, without_cache):
         assert abs(cached.probability - uncached.probability) < 1e-5
 
