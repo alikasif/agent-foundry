@@ -16,7 +16,9 @@ from typing import Any
 from rich.console import Console
 
 from harness.agent.session import ChatSession, SandboxError
+from harness.chat.memory_lines import MemoryLines
 from harness.chat.meter import Meter
+from harness.chat.notes import NoteCommands
 from harness.chat.render import (
     MARK,
     render_applied,
@@ -26,6 +28,7 @@ from harness.chat.render import (
     render_step,
     say,
 )
+from harness.memory.store import MemoryStore
 from harness.metering.estimate import History
 from harness.metering.pricing import Price
 from harness.trace.writer import TraceWriter
@@ -40,6 +43,8 @@ _HELP = (
     "/reset  start over with a new copy of your folder",
     "/usage  what this chat has used so far",
     "/plan   the plan the agent keeps across messages",
+    "/memory the notes kept across chats; /memory <words> searches them",
+    "/forget N  delete note N, as /memory shows it",
     "/exit   leave",
     "Ctrl+C stops the running turn; at the prompt it leaves.",
 )
@@ -56,8 +61,12 @@ def run_chat(
     read_line: Callable[[str], str] = input,
     price: Price | None = None,
     history: History | None = None,
+    memory: MemoryStore | None = None,
+    project: str | None = None,
 ) -> None:
     """Chat until the user leaves. The session is closed on every way out.
+
+    ``memory`` and ``project`` (its key) are for ``/memory`` and ``/forget``.
 
     Raises what ``make_session`` raises when a session cannot be opened, and
     ``KeyboardInterrupt`` if Ctrl+C stopped the first one from opening.
@@ -65,7 +74,8 @@ def run_chat(
     for name in _NOISY:
         logging.getLogger(name).setLevel(logging.CRITICAL + 1)
     runner = asyncio.Runner()
-    chat = _Chat(runner, make_session, console, trace, read_line, price, history)
+    notes = NoteCommands(console, memory, project)
+    chat = _Chat(runner, make_session, console, trace, read_line, price, history, notes)
     try:
         chat.run()
     finally:
@@ -126,7 +136,10 @@ class _Chat:
         read_line: Callable[[str], str],
         price: Price | None,
         history: History | None,
+        notes: NoteCommands,
     ) -> None:
+        self._notes = notes
+        self._memory_lines = MemoryLines(console)
         self._runner = runner
         self._make_session = make_session
         self._console = console
@@ -211,6 +224,10 @@ class _Chat:
             render_current_plan(self._console, session.plan_text)
         elif line == "/reset":
             self._reset(session)
+        elif line == "/memory" or line.startswith("/memory "):
+            self._notes.memory(line[len("/memory") :].strip())
+        elif line == "/forget" or line.startswith("/forget "):
+            self._notes.forget(line[len("/forget") :].strip())
         elif line.startswith("/"):
             self._say(f"unknown command: {line} - /help lists the commands")
         else:
@@ -218,6 +235,7 @@ class _Chat:
 
     def _turn(self, session: ChatSession, message: str) -> None:
         self._meter.start()
+        self._memory_lines.reset()  # a call left by an interrupted turn
         ended = "done"
         started = time.monotonic()
         try:
@@ -246,7 +264,8 @@ class _Chat:
             async for step in steps:
                 self._trace.write(step.kind, step.name, step.data)
                 self._meter.note(step)
-                render_step(self._console, step)
+                if not self._memory_lines.show(step):
+                    render_step(self._console, step)
                 self._meter.estimate(step)
 
     def _changes(self, session: ChatSession) -> list[Change] | None:

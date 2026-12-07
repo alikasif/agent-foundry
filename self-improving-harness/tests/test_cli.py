@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from harness import cli
+from harness.memory.keys import project_key
+from harness.memory.store import MemoryStore, MemoryStoreError
 from harness.metering.estimate import History
 from harness.metering.pricing import Price
 from harness.sandbox.container import SandboxError
@@ -27,6 +29,7 @@ class Calls:
         self.price: Price | None = PRICE
         self.chat_price: Price | None = None
         self.chat_history: History | None = None
+        self.chat_memory: tuple = (None, None)
 
 
 @pytest.fixture
@@ -34,6 +37,7 @@ def calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calls:
     found = Calls()
     monkeypatch.setattr(cli, "PROJECT", tmp_path / "harness project")
     monkeypatch.setattr(cli, "SESSIONS", tmp_path / "sessions")
+    monkeypatch.setattr(cli, "MEMORY_DB", tmp_path / "memory.db")
     monkeypatch.setattr(cli, "load_dotenv", found.dotenv.append)
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
@@ -51,8 +55,17 @@ def calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calls:
         found.looked_up.append((model_id, provider))
         return found.price
 
-    def run_chat(make_session, console, trace, price=None, history=None) -> None:
+    def run_chat(
+        make_session,
+        console,
+        trace,
+        price=None,
+        history=None,
+        memory=None,
+        project=None,
+    ) -> None:
         found.done.append("run_chat")
+        found.chat_memory = (memory, project)
         found.chat_price = price
         found.chat_history = history
         make_session()
@@ -87,7 +100,8 @@ def test_chat_opens_a_session_on_the_folder(
     assert cli.main(["chat", str(folder), *flags]) == 0
 
     assert calls.done == ["ensure_image", "run_chat", "open_session"]
-    assert calls.session == {
+    memory = {"memory", "project", "redact"}
+    assert {k: v for k, v in calls.session.items() if k not in memory} == {
         "source": folder.resolve(),
         "network": network,
         "image_dir": cli.PROJECT / "image",
@@ -315,3 +329,50 @@ def test_no_traces_yet_is_no_history_and_the_chat_starts(
 
     assert calls.chat_history is None
     assert calls.done[-2:] == ["run_chat", "open_session"]
+
+
+def test_the_session_gets_the_memory_of_the_project_and_a_redactor(
+    calls: Calls, folder: Path, tmp_path: Path
+) -> None:
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert isinstance(calls.session["memory"], MemoryStore)
+    assert (tmp_path / "memory.db").exists()
+    assert calls.session["project"] == project_key(folder.resolve())
+    assert calls.session["redact"](f"my key is {KEY}") == "my key is [redacted]"
+
+
+def test_the_chat_gets_the_same_memory_and_project_for_its_commands(
+    calls: Calls, folder: Path
+) -> None:
+    assert cli.main(["chat", str(folder)]) == 0
+
+    memory, project = calls.chat_memory
+    assert memory is calls.session["memory"]
+    assert project == calls.session["project"] == project_key(folder.resolve())
+
+
+def test_the_memory_is_closed_when_the_chat_ends(calls: Calls, folder: Path) -> None:
+    cli.main(["chat", str(folder)])
+
+    with pytest.raises(MemoryStoreError):
+        calls.session["memory"].count("key", "global")
+
+
+def test_a_memory_that_cannot_be_opened_is_one_line_and_the_chat_goes_on(
+    calls: Calls,
+    folder: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "memory.db").mkdir()
+
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert "run_chat" in calls.done
+    assert calls.session["memory"] is None
+    said = [
+        line for line in capsys.readouterr().out.splitlines() if "unavailable" in line
+    ]
+    assert len(said) == 1
+    assert "without memory" in said[0]

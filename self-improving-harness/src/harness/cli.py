@@ -14,16 +14,19 @@ from harness.agent.model import build_llm, model_settings
 from harness.agent.session import ChatSession, open_session
 from harness.chat.render import say
 from harness.chat.terminal import run_chat
+from harness.memory.keys import project_key
+from harness.memory.store import MemoryStore, MemoryStoreError
 from harness.metering.estimate import load_history
 from harness.metering.pricing import lookup_price
 from harness.sandbox.container import SandboxError, ensure_image
 from harness.search.registry import build_search
-from harness.trace.redact import env_secrets
+from harness.trace.redact import env_secrets, redact
 from harness.trace.writer import TraceWriter
 from harness.workspace.source import WorkspaceError, check_source
 
 PROJECT = Path(__file__).parents[2]
 SESSIONS = Path.home() / ".sih" / "sessions"
+MEMORY_DB = Path.home() / ".sih" / "memory.db"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -37,6 +40,20 @@ def _parser() -> argparse.ArgumentParser:
         "--no-network", action="store_true", help="give the sandbox no network"
     )
     return parser
+
+
+def _open_memory(console: Console) -> MemoryStore | None:
+    """The notes of every chat, or None, with one line, if they cannot be opened."""
+    try:
+        return MemoryStore(MEMORY_DB)
+    except MemoryStoreError as error:
+        say(console, f"{error}; the chat goes on without memory")
+        return None
+
+
+def _redacted(text: str) -> str:
+    """``text`` without the secrets that are in the environment now."""
+    return redact(text, env_secrets())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -67,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
         started = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         trace = TraceWriter(traces / f"{started}.jsonl", env_secrets())
 
+        memory = _open_memory(console)
+        project = project_key(folder)
+
         def make_session() -> AbstractAsyncContextManager[ChatSession]:
             say(console, f"copying {folder}...")
             return open_session(
@@ -76,9 +96,24 @@ def main(argv: list[str] | None = None) -> int:
                 image_dir=image_dir,
                 sessions_dir=SESSIONS,
                 search=search,
+                memory=memory,
+                project=project,
+                redact=_redacted,
             )
 
-        run_chat(make_session, console, trace, price=price, history=history)
+        try:
+            run_chat(
+                make_session,
+                console,
+                trace,
+                price=price,
+                history=history,
+                memory=memory,
+                project=project,
+            )
+        finally:
+            if memory is not None:
+                memory.close()
     except (WorkspaceError, SandboxError, OSError) as error:
         say(console, " ".join(str(error).split()))
         return 2

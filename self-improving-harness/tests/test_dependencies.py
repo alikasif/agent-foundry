@@ -9,14 +9,16 @@ import pytest
 SOURCE = Path(__file__).parents[1] / "src" / "harness"
 GUEST = SOURCE / "sandbox" / "guest"
 SEARCH = SOURCE / "search"
+MEMORY = SOURCE / "memory"
 
 # Package -> the other packages it may import. The entry points may import anything.
 ALLOWED = {
-    "chat": {"agent", "trace", "workspace", "metering"},
-    "agent": {"tools", "prompts", "sandbox", "search", "workspace"},
-    "tools": {"sandbox", "search"},
+    "chat": {"agent", "trace", "workspace", "metering", "memory"},
+    "agent": {"tools", "prompts", "sandbox", "search", "workspace", "memory"},
+    "tools": {"sandbox", "search", "memory"},
     "sandbox": set(),
     "search": set(),
+    "memory": set(),
     "workspace": set(),
     "prompts": set(),
     "trace": set(),
@@ -99,6 +101,13 @@ def test_the_guest_uses_only_the_standard_library(module: Path) -> None:
 
 @pytest.mark.parametrize("module", sorted(SEARCH.rglob("*.py")), ids=lambda p: p.name)
 def test_search_uses_only_the_standard_library_and_itself(module: Path) -> None:
+    names = {name.split(".")[0] for name in imported(module.read_text("utf-8"))}
+
+    assert names <= sys.stdlib_module_names | {"harness"}
+
+
+@pytest.mark.parametrize("module", sorted(MEMORY.rglob("*.py")), ids=lambda p: p.name)
+def test_memory_uses_only_the_standard_library_and_itself(module: Path) -> None:
     names = {name.split(".")[0] for name in imported(module.read_text("utf-8"))}
 
     assert names <= sys.stdlib_module_names | {"harness"}
