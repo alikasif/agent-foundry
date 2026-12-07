@@ -74,7 +74,7 @@ def test_the_memory_steps_of_a_turn_are_lines_not_panels(
     steps = [
         Step("memory", "", {"ids": [3, 7]}),
         Step("tool_call", "remember", {"note": "run with make"}),
-        Step("tool_result", "remember", {"id": 12}),
+        Step("tool_result", "remember", {"id": 12, "text": "run with make"}),
     ]
 
     out, _ = chat_with(FakeSessions(source, folder, steps=steps), "hello")

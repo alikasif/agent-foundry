@@ -54,7 +54,7 @@ def test_the_four_tools_have_the_names_and_arguments_the_model_sees(
 def test_remember_saves_a_note_in_the_project_by_default(store: MemoryStore) -> None:
     result = call(store, "remember", note="tests run with pytest -q")
 
-    assert set(result) == {"id"}
+    assert set(result) == {"id", "text"}
     note = store.get(A, result["id"])
     assert note is not None
     assert (note.scope, note.text, note.keywords) == (
@@ -362,7 +362,7 @@ def test_update_changes_the_text_and_keeps_the_keywords(store: MemoryStore) -> N
 
     result = call(store, "update", id=found, note="new text")
 
-    assert result == {"id": found, "updated": True}
+    assert result == {"id": found, "updated": True, "text": "new text"}
     note = store.get(A, found)
     assert note is not None
     assert (note.text, note.keywords) == ("new text", ["keep"])

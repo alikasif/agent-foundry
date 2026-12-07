@@ -80,11 +80,15 @@ def test_the_model_can_remember_recall_update_and_forget(store: MemoryStore) -> 
 
     found = results(asyncio.run(steps(chat_with(store, llm), "learn")))
 
-    assert found[0] == {"id": 1}
+    assert found[0] == {"id": 1, "text": "migrations run with alembic"}
     assert [note["text"] for note in found[1]["notes"]] == [
         "migrations run with alembic"
     ]
-    assert found[2] == {"id": 1, "updated": True}
+    assert found[2] == {
+        "id": 1,
+        "updated": True,
+        "text": "migrations run with alembic up",
+    }
     assert found[3] == {"id": 1, "forgotten": True}
     assert store.get(PROJECT, 1) is None
 

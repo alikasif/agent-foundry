@@ -42,7 +42,7 @@ def test_a_lone_surrogate_is_replaced_and_is_no_crash(store: MemoryStore) -> Non
     changed = call(
         store, "update", id=result["id"], note="worse \ud800", keywords=["\ud800"]
     )
-    assert changed == {"id": result["id"], "updated": True}
+    assert changed == {"id": result["id"], "updated": True, "text": "worse ?"}
     assert call(store, "recall", query="worse \ud800") == {
         "notes": [
             {

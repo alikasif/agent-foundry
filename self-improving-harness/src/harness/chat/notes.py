@@ -11,7 +11,7 @@ from harness.chat.render import say
 from harness.memory.store import MemoryStore, MemoryStoreError, Note
 
 LIST_LIMIT = 50
-NOTE_CHARS = 120  # of a note on screen
+NOTE_CHARS = 300  # of a note on screen: all of it, as a note is at most that long
 _MAX_ID = 2**63 - 1
 
 

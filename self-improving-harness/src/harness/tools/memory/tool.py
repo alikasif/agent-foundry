@@ -136,7 +136,9 @@ def make_memory_tools(
                     "error": f"memory is full for scope {where} ({MAX_NOTES} notes): "
                     "make room with update (merge notes) or forget, then save again."
                 }
-            return {"id": await in_thread(store.add, project, where, text, words or [])}
+            saved = await in_thread(store.add, project, where, text, words or [])
+            # The text as kept (redacted, one line): what the user is shown.
+            return {"id": saved, "text": text}
         except Exception:  # noqa: BLE001 - memory must never crash the turn
             return {"error": _UNAVAILABLE}
 
@@ -180,7 +182,7 @@ def make_memory_tools(
             return {"error": _UNAVAILABLE}
         if not changed:
             return {"error": f"note {note_id} not found"}
-        return {"id": note_id, "updated": True}
+        return {"id": note_id, "updated": True, "text": text}
 
     async def forget(id: int) -> dict:
         note_id = _checked_id(id)

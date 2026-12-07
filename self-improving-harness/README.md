@@ -112,8 +112,9 @@ project). A chat sees its own project's notes and the global ones, never another
 project's.
 
 - **How notes reach the model.** With each message, the harness searches the notes with
-  your text. The best 5 at most (300 characters each), and only if they are relevant, are
-  added to that message, after your text, under a label that says they are the agent's own
+  your text. The best 5 at most (300 characters each), and only if they are relevant (a
+  note must share at least two words with your text, if it has two or more, and score
+  near the best match), are added to that message, after your text, under a label that says they are the agent's own
   earlier notes, not your instructions, and may be outdated. If nothing is relevant,
   nothing is added. The whole memory is never loaded. The agent can look for more with
   `recall`.
@@ -121,9 +122,12 @@ project's.
   `sih: using notes #3, #7 from earlier chats`,
   `sih: remembered #12 (project): tests run with pytest -q`, `sih: updated #12: ...`,
   `sih: forgot #12`, `sih: not saved: similar to #7 (...)` and `sih: memory failed: ...`.
+  A remembered, updated or similar note is shown **whole** (at most 300 characters), as
+  it was stored (secrets removed, spaces folded), not as the model wrote it.
   The trace records the tool calls and the ids of the notes added to a message, not their
   text.
-- **`/memory`** lists up to 50 notes (id, scope, text, uses); `/memory <words>` searches.
+- **`/memory`** lists up to 50 notes (id, scope, whole text, uses); `/memory <words>`
+  searches.
   **`/forget N`** deletes a note without going through the agent.
 - **Limits.** A note is at most 300 characters; at most 500 notes per scope. Known
   secret values are removed from a note before it is saved.

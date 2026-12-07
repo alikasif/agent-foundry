@@ -75,16 +75,16 @@ def test_the_list_hides_another_projects_notes(store: MemoryStore) -> None:
     assert "mine" in out.getvalue()
 
 
-def test_the_list_is_cut_to_50_notes_and_each_text_to_120(store: MemoryStore) -> None:
+def test_the_list_is_cut_to_50_notes_and_each_text_is_whole(store: MemoryStore) -> None:
     for number in range(60):
-        store.add(PROJECT, "project", f"note {number} " + "x" * 200, [])
+        store.add(PROJECT, "project", f"note {number:02} " + "x" * 292, [])
     commands, out = make(store)
 
     commands.memory("")
 
     lines = out.getvalue().splitlines()
     assert len(lines) == 50
-    assert all(len(line.split(" uses: ", 1)[1]) == 120 for line in lines)
+    assert all(len(line.split(" uses: ", 1)[1]) == 300 for line in lines)
 
 
 def test_a_search_lists_the_matches_without_a_floor(store: MemoryStore) -> None:
@@ -116,6 +116,17 @@ def test_looking_does_not_count_as_a_use(store: MemoryStore) -> None:
     note = store.get(PROJECT, 1)
     assert note is not None
     assert note.uses == 0
+
+
+def test_forget_shows_the_whole_note(store: MemoryStore) -> None:
+    note = "a note " + "y" * 284 + " the tail"
+    store.add(PROJECT, "project", note, [])
+    commands, out = make(store)
+
+    commands.forget("1")
+
+    assert len(note) == 300
+    assert out.getvalue() == f"{MARK}forgot #1 (project): {note}\n"
 
 
 def test_forget_deletes_and_says_what(store: MemoryStore) -> None:

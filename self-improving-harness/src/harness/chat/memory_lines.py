@@ -12,7 +12,7 @@ from rich.console import Console
 from harness.agent.session import Step
 from harness.chat.render import say
 
-NOTE_CHARS = 100  # of a note on screen
+NOTE_CHARS = 300  # of a note on screen: all of it, as a note is at most that long
 _TOOLS = {"remember", "recall", "update", "forget"}
 
 
@@ -28,8 +28,10 @@ def _id(value: object) -> str:
 class MemoryLines:
     """Prints the lines of the memory steps of one chat.
 
-    A tool's call and its result come as two steps; the text of a note is in the
-    call, and whether it worked is in the result, so the calls wait here.
+    A tool's call and its result come as two steps; whether it worked, and the text
+    as it was kept (redacted, one line), are in the result. The scope is only in the
+    call, so the calls wait here. The whole note is shown, never a cut of it: a
+    bad tail must not stay hidden.
     """
 
     def __init__(self, console: Console) -> None:
@@ -66,7 +68,7 @@ class MemoryLines:
             self._say(f"using notes {shown} from earlier chats")
 
     def _result(self, name: str, args: dict, data: dict) -> None:
-        text = _short(args.get("note", ""), NOTE_CHARS)
+        text = _short(data.get("text", ""), NOTE_CHARS)
         if data.get("error"):
             self._say(f"memory failed: {_short(data['error'], 200)}")
         elif name == "remember" and isinstance(similar := data.get("similar"), dict):
