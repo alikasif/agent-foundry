@@ -1,6 +1,6 @@
 # Harness component list and gap analysis
 
-Living list. Update it whenever scope or status changes. Last update: 2026-12-06.
+Living list. Update it whenever scope or status changes. Last update: 2026-12-07.
 
 - Source for the component ideas: https://www.langchain.com/blog/the-anatomy-of-an-agent-harness (Agent = Model + Harness).
 - Goal: a **coding** harness that improves its own code and flow from what it learns (https://lilianweng.github.io/posts/2026-07-04-harness/).
@@ -21,7 +21,7 @@ Living list. Update it whenever scope or status changes. Last update: 2026-12-06
 | 7 | Filesystem + git for the agent | done | works on a copy; git inside the sandbox only |
 | 8 | Prompts and tool descriptions as data | done | `src/harness/prompts/` |
 | 9 | Traces | done | `sessions/*.jsonl`, secrets removed; read back for the estimate history |
-| 10 | ADK, LiteLLM, OpenRouter, Python | done | SQLite was chosen but is unused |
+| 10 | ADK, LiteLLM, OpenRouter, Python | done | SQLite holds the agent's memory (row 16) |
 | 11 | Self-verification | partial | asked for in the prompt; not enforced |
 | 12 | Hooks / middleware | partial | only the plan gate |
 | 13 | Planning for long tasks | done | plan kept across messages, shown to the agent, `plan.md` in the session folder, `/plan` |
