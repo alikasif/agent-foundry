@@ -4,8 +4,14 @@ version = "0.1.0"
 description = "A very small GPT, really trained, that shows how a transformer works"
 requires-python = ">=3.13"
 dependencies = [
+    # Our code never imports numpy. torch looks for it at start-up and prints a
+    # warning when it is missing, which would open every demo with noise.
+    "numpy>=2.5.5",
     "torch>=2.15.0",
 ]
+
+[project.scripts]
+tiny = "tiny_transformer.cli:main"
 
 [dependency-groups]
 dev = [
@@ -24,10 +30,6 @@ packages = ["src/tiny_transformer"]
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
 testpaths = ["tests"]
-filterwarnings = [
-    # torch warns that numpy is missing. We never use numpy, so keep output clean.
-    "ignore:Failed to initialize NumPy",
-]
 
 [tool.ruff]
 line-length = 88
