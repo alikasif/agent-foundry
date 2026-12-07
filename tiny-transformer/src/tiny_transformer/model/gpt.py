@@ -1,7 +1,8 @@
 """A small GPT, laid out like GPT-2.
 
-Every weight is a plain table (an nn.Parameter) and every bit of math is written
-out with `@`, so you can follow the numbers. PyTorch only supplies the gradients.
+Every weight is a plain table (an nn.Parameter) and the math is written out with
+`@`, so you can follow the numbers. PyTorch supplies the gradients, and one ready-made
+function, GELU (see FeedForward).
 
 Read it top to bottom. `TinyGPT.forward` at the end puts the pieces together.
 
@@ -65,8 +66,8 @@ def probabilities(scores: Tensor) -> Tensor:
     biggest = scores.max(dim=-1, keepdim=True).values  # (..., 1)
     shifted = scores - biggest  # (..., n), biggest is now 0, so exp cannot overflow
     powers = torch.exp(shifted)  # (..., n)
-    total = powers.sum(dim=-1, keepdim=True)  # (..., 1)
-    return powers / total  # (..., n)
+    sum_of_powers = powers.sum(dim=-1, keepdim=True)  # (..., 1)
+    return powers / sum_of_powers  # (..., n)
 
 
 class Norm(nn.Module):
@@ -82,13 +83,15 @@ class Norm(nn.Module):
         centered = x - mean  # (batch, tokens, width)
         squares = centered * centered  # (batch, tokens, width)
         variance = squares.mean(dim=-1, keepdim=True)  # (batch, tokens, 1)
-        spread = torch.sqrt(variance + 1e-5)  # (batch, tokens, 1)
+        steady = variance + 1e-5  # (batch, tokens, 1), never exactly 0
+        spread = torch.sqrt(steady)  # (batch, tokens, 1)
         normal = centered / spread  # (batch, tokens, width)
-        return normal * self.scale + self.shift  # (batch, tokens, width)
+        scaled = normal * self.scale  # (batch, tokens, width)
+        return scaled + self.shift  # (batch, tokens, width)
 
 
 class Attention(nn.Module):
-    """Each token looks back at earlier tokens and copies in what it finds."""
+    """Each token looks at itself and the tokens before it, and copies in a blend."""
 
     def __init__(self, config: Config) -> None:
         super().__init__()
@@ -110,13 +113,16 @@ class Attention(nn.Module):
     ) -> tuple[Tensor, BlockCache]:
         """Return what to add to x, and the keys and values seen so far."""
         batch, tokens, width = x.shape  # x is (batch, tokens, width)
-        row_per_head = x.unsqueeze(1)  # (batch, 1, tokens, width)
+        # The extra 1 lets every head's table multiply the same rows.
+        shared_rows = x.unsqueeze(1)  # (batch, 1, tokens, width)
 
         # What each token asks for, offers, and carries.
-        query = row_per_head @ self.query_table + self.query_bias
-        key = row_per_head @ self.key_table + self.key_bias
-        value = row_per_head @ self.value_table + self.value_bias
-        # Each is (batch, heads, tokens, head_width)
+        query = shared_rows @ self.query_table  # (batch, heads, tokens, head_width)
+        query = query + self.query_bias  # (batch, heads, tokens, head_width)
+        key = shared_rows @ self.key_table  # (batch, heads, tokens, head_width)
+        key = key + self.key_bias  # (batch, heads, tokens, head_width)
+        value = shared_rows @ self.value_table  # (batch, heads, tokens, head_width)
+        value = value + self.value_bias  # (batch, heads, tokens, head_width)
 
         if trace is not None:
             trace.query = query[0].detach()  # (heads, tokens, head_width)
@@ -136,7 +142,7 @@ class Attention(nn.Module):
         matches = query @ key.transpose(-2, -1)  # (batch, heads, tokens, total)
         scores = matches / math.sqrt(self.head_width)  # (batch, heads, tokens, total)
 
-        # No peeking: the token at place seen + i may only look at places up to there.
+        # No peeking: the token at place seen + i may look at places 0 up to seen + i.
         later = torch.ones(tokens, total, dtype=torch.bool)
         later = later.triu(diagonal=seen + 1)  # (tokens, total), True = later
         scores = scores.masked_fill(later, -math.inf)  # (batch, heads, tokens, total)
@@ -147,9 +153,10 @@ class Attention(nn.Module):
 
         # Each token takes a blend of the values, weighted by attention.
         blend = attention @ value  # (batch, heads, tokens, head_width)
-        blend = blend.transpose(1, 2)  # (batch, tokens, heads, head_width)
-        blend = blend.reshape(batch, tokens, width)  # (batch, tokens, width)
-        output = blend @ self.output_table + self.output_bias  # (batch, tokens, width)
+        by_token = blend.transpose(1, 2)  # (batch, tokens, heads, head_width)
+        joined = by_token.reshape(batch, tokens, width)  # (batch, tokens, width)
+        output = joined @ self.output_table  # (batch, tokens, width)
+        output = output + self.output_bias  # (batch, tokens, width)
         return output, (key, value)
 
 
@@ -167,6 +174,8 @@ class FeedForward(nn.Module):
         """Return what to add to x."""
         matches = x @ self.pattern_table  # (batch, tokens, patterns)
         matches = matches + self.pattern_bias  # (batch, tokens, patterns)
+        # GELU is a smooth switch: a big match passes through, a negative one fades.
+        # It is the one ready-made function here.
         strengths = functional.gelu(matches)  # (batch, tokens, patterns)
         answer = strengths @ self.answer_table  # (batch, tokens, width)
         return answer + self.answer_bias  # (batch, tokens, width)
@@ -186,14 +195,15 @@ class Block(nn.Module):
         self, x: Tensor, cache: BlockCache | None, trace: BlockTrace | None
     ) -> tuple[Tensor, BlockCache]:
         """x = x + attention(norm(x))"""
-        calm = self.attention_norm(x)  # (batch, tokens, width)
-        found, new_cache = self.attention(calm, cache, trace)  # (batch, tokens, width)
+        normed = self.attention_norm(x)  # (batch, tokens, width)
+        found, new_cache = self.attention(normed, cache, trace)
+        # found is (batch, tokens, width)
         return x + found, new_cache  # (batch, tokens, width)
 
     def add_feed_forward(self, x: Tensor, trace: BlockTrace | None) -> Tensor:
         """x = x + feed_forward(norm(x))"""
-        calm = self.feed_forward_norm(x)  # (batch, tokens, width)
-        recalled = self.feed_forward(calm)  # (batch, tokens, width)
+        normed = self.feed_forward_norm(x)  # (batch, tokens, width)
+        recalled = self.feed_forward(normed)  # (batch, tokens, width)
         if trace is not None:
             trace.feed_forward = recalled[0].detach()  # (tokens, width)
         return x + recalled  # (batch, tokens, width)
@@ -215,13 +225,16 @@ class TinyGPT(nn.Module):
 
         The token table is used again, flipped over: a row that looks like a word's
         row scores high for that word. GPT-2 shares its table the same way.
+
+        x is (batch, tokens, width). A single row (width,) works too.
         """
-        calm = self.final_norm(x)  # (batch, tokens, width)
-        return calm @ self.token_table.T  # (batch, tokens, vocab)
+        normed = self.final_norm(x)  # (batch, tokens, width)
+        return normed @ self.token_table.T  # (batch, tokens, vocab)
 
     def guess(self, x: Tensor) -> Tensor:
         """Probabilities for the next word after the last token, for batch item 0."""
-        scores = self.readout(x[0, -1])  # (vocab,)
+        last_row = x[0, -1]  # (width,)
+        scores = self.readout(last_row)  # (vocab,)
         return probabilities(scores).detach()  # (vocab,)
 
     def forward(
