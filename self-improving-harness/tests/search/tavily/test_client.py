@@ -193,6 +193,9 @@ class _Hits:
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self) -> None:
+                # Read the request first: answering with its body unread makes
+                # Windows reset the connection before the client sees the reply.
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 outer.seen.append(dict(self.headers))
                 self.send_response(code)
                 if location:
