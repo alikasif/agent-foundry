@@ -120,10 +120,14 @@ def make_memory_tools(
         assert not isinstance(words, dict)
         text, words = _redacted(text, words)
         try:
-            alike = await in_thread(_most_similar, store, project, text)
+            alike = await in_thread(_most_similar, store, project, where, text)
             if alike is not None:
                 return {
-                    "similar": {"id": alike.id, "text": alike.text},
+                    "similar": {
+                        "id": alike.id,
+                        "scope": alike.scope,
+                        "text": alike.text,
+                    },
                     "note": "Nothing saved: a very similar note exists. "
                     "Use update to change it.",
                 }
@@ -198,10 +202,16 @@ def make_memory_tools(
     }
 
 
-def _most_similar(store: MemoryStore, project: str, text: str) -> Note | None:
-    """The visible note that is at least ``SIMILAR_AT`` like ``text``, the likest."""
+def _most_similar(
+    store: MemoryStore, project: str, scope: str, text: str
+) -> Note | None:
+    """The note of ``scope`` that is at least ``SIMILAR_AT`` like ``text``, the likest.
+
+    Only the scope the note is for: a global note neither blocks a project note
+    nor is the one to rewrite for it.
+    """
     best, best_score = None, 0.0
-    for note in store.search(text, project, limit=10):
+    for note in store.search(text, project, limit=10, scope=scope):
         score = similarity(text, note.text)
         if score >= SIMILAR_AT and score > best_score:
             best, best_score = note, score

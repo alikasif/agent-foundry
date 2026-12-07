@@ -1,6 +1,6 @@
 import pytest
 
-from harness.memory.text import MAX_TERMS, search_terms, similarity, terms
+from harness.memory.text import MAX_TERMS, SIMILAR_AT, search_terms, similarity, terms
 
 
 def test_terms_are_lower_case_words_of_three_characters_or_more() -> None:
@@ -67,11 +67,64 @@ def test_unrelated_notes_are_not_similar() -> None:
     )
 
 
-def test_similarity_is_the_ratio_of_shared_terms_to_all_terms() -> None:
-    # terms {alpha, bravo, charlie} and {alpha, bravo, delta}: 2 shared of 4.
-    assert similarity("alpha bravo charlie", "alpha bravo delta") == 0.5
+def test_similarity_is_the_ratio_of_shared_words_to_all_words_in_long_notes() -> None:
+    first = "the billing service deploys with make deploy after the tests pass on main"
+    second = first + " today"
+
+    assert similarity(first, second) == pytest.approx(12 / 13)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Use ruff", "Do not use ruff"),
+        ("Use ruff for lint", "Do not use ruff for lint"),
+        ("Python version is 3.12", "Python version is 3.11"),
+        ("Frontend tests: npm test", "Backend tests: npm test"),
+        ("Run lint after tests", "Run lint before tests"),
+        (
+            "Deploy with make deploy-prod after tests",
+            "Never deploy with make deploy-prod before tests",
+        ),
+        (
+            "The billing service runs on Python 3.12 with uv and ruff in CI jobs",
+            "The billing service runs on Python 3.11 with uv and ruff in CI jobs",
+        ),
+        (
+            "Always run the full test suite with pytest before pushing a branch",
+            "Never run the full test suite with pytest before pushing a branch",
+        ),
+        (
+            "Do not commit the lockfile when the dependencies did not change at all",
+            "Commit the lockfile when the dependencies did not change at all",
+        ),
+    ],
+)
+def test_notes_that_say_something_different_are_not_duplicates(
+    first: str, second: str
+) -> None:
+    assert similarity(first, second) < SIMILAR_AT
+    assert similarity(second, first) < SIMILAR_AT
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (
+            "Tests run with pytest -q after uv sync",
+            "tests run with pytest -q after a uv sync",
+        ),
+        ("Run the tests with pytest -q.", "run the tests with pytest -q"),
+        (
+            "The API server starts with uvicorn app.main:app on port 8000",
+            "The API server starts with uvicorn app.main:app on port 8000 locally",
+        ),
+    ],
+)
+def test_notes_that_say_the_same_are_duplicates(first: str, second: str) -> None:
+    assert similarity(first, second) >= SIMILAR_AT
 
 
 def test_a_note_without_terms_is_similar_to_nothing() -> None:
     assert similarity("", "") == 0
-    assert similarity("a b", "alpha") == 0
+    assert similarity("!!", "??") == 0

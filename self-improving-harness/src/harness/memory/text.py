@@ -45,17 +45,51 @@ def search_terms(text: object) -> str:
     return " OR ".join(f'"{term}"' for term in terms(text))
 
 
+# A word or number, with "." or "'" inside it: "3.12", "file.py", "don't".
+_TOKEN = re.compile(r"[^\W_]+(?:['’.][^\W_]+)*")
+# Words that turn what a note says around; two notes that differ in them differ.
+_TURNS = frozenset(
+    """
+    not no never dont doesnt isnt cannot cant wont without avoid always only
+    before after until unless instead except
+    """.split()  # noqa: SIM905
+)
+# Notes of fewer words than this that each have a word of their own say different
+# things ("Frontend tests: npm test" and "Backend tests: npm test").
+SHORT_NOTE = 8
+
+
+def _words(text: str) -> list[str]:
+    """Every word and number of ``text``, as the duplicate check compares them.
+
+    Unlike the search terms, none is left out: "not", "do", "3.11" and "q" decide
+    what a note says.
+    """
+    found = _TOKEN.findall(text.lower())
+    return [word.replace("'", "").replace("’", "") for word in found]
+
+
+def _is_number(token: str) -> bool:
+    return any(char.isdigit() for char in token)
+
+
 def similarity(first: str, second: str) -> float:
-    """Shared terms over all terms of both texts: 0 for none, 1 for the same set."""
-    one, other = set(_all_terms(first)), set(_all_terms(second))
+    """How alike two notes are, 0 to 1: shared words over all words of both.
+
+    0 when they differ in a word that turns the meaning (not, never, before, after,
+    only...) or in a number or version, and when they are short and each has a
+    word the other lacks.
+    """
+    words, others = _words(first), _words(second)
+    one, other = set(words), set(others)
     union = one | other
-    return len(one & other) / len(union) if union else 0.0
-
-
-def _all_terms(text: str) -> list[str]:
-    """Every term, without the cap on search words."""
-    return [
-        word
-        for word in _WORD.findall(text.lower())
-        if len(word) >= MIN_CHARS and word not in _STOP
-    ]
+    # Counted: "do not ... did not" is not "... did not".
+    if not union or sorted(w for w in words if w in _TURNS) != sorted(
+        w for w in others if w in _TURNS
+    ):
+        return 0.0
+    if {t for t in one if _is_number(t)} != {t for t in other if _is_number(t)}:
+        return 0.0
+    if len(union) < SHORT_NOTE and one - other and other - one:
+        return 0.0
+    return len(one & other) / len(union)

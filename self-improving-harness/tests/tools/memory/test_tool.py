@@ -172,6 +172,7 @@ def test_remember_does_not_save_a_very_similar_note_and_names_it(
 
     assert result["similar"] == {
         "id": first["id"],
+        "scope": "project",
         "text": "tests run with pytest -q after uv sync",
     }
     assert "update" in result["note"]
@@ -187,16 +188,63 @@ def test_remember_saves_a_note_that_is_only_somewhat_alike(store: MemoryStore) -
     assert "id" in result
 
 
-def test_remember_checks_the_global_notes_for_a_duplicate_too(
-    store: MemoryStore,
-) -> None:
-    first = call(store, "remember", note="the user wants short answers", scope="global")
+def test_a_global_note_does_not_block_a_project_note(store: MemoryStore) -> None:
+    call(store, "remember", note="Run the tests with pytest -q", scope="global")
 
     result = call(
-        store, "remember", note="the user wants short answers", scope="project"
+        store, "remember", note="Run the tests with pytest -q", scope="project"
     )
 
-    assert result["similar"]["id"] == first["id"]
+    assert "id" in result
+    assert store.count(A, "project") == 1
+
+
+def test_a_project_note_does_not_block_a_global_note(store: MemoryStore) -> None:
+    call(store, "remember", note="Run the tests with pytest -q", scope="project")
+
+    result = call(
+        store, "remember", note="Run the tests with pytest -q", scope="global"
+    )
+
+    assert "id" in result
+    assert store.count(A, "global") == 1
+
+
+def test_a_duplicate_in_the_target_scope_names_that_scope(store: MemoryStore) -> None:
+    call(store, "remember", note="Run the tests with pytest -q", scope="project")
+    first = call(store, "remember", note="Run the tests with pytest -q", scope="global")
+
+    project = call(
+        store, "remember", note="run the tests with pytest -q", scope="project"
+    )
+    everywhere = call(
+        store, "remember", note="run the tests with pytest -q", scope="global"
+    )
+
+    assert project["similar"]["scope"] == "project"
+    assert everywhere["similar"] == {
+        "id": first["id"],
+        "scope": "global",
+        "text": "Run the tests with pytest -q",
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Use ruff", "Do not use ruff"),
+        ("Python version is 3.12", "Python version is 3.11"),
+        ("Frontend tests: npm test", "Backend tests: npm test"),
+        ("Run lint after tests", "Run lint before tests"),
+    ],
+)
+def test_notes_that_say_something_different_are_both_saved(
+    store: MemoryStore, first: str, second: str
+) -> None:
+    assert "id" in call(store, "remember", note=first)
+
+    assert "id" in call(store, "remember", note=second)
+    assert store.count(A, "project") == 2
 
 
 def test_a_note_of_another_project_is_no_duplicate(store: MemoryStore) -> None:
