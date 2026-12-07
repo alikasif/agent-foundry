@@ -32,7 +32,7 @@ class Tokenizer:
         if len(unknown) > 0:
             known = ", ".join(self.words[1:])
             raise PromptError(
-                f"Unknown words: {', '.join(unknown)}. Known words: {known}"
+                f"Not in the vocabulary: {', '.join(unknown)}. Known words: {known}"
             )
         return [self.ids[word] for word in words]
 

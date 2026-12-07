@@ -173,6 +173,11 @@ def render_embeddings(demo: Demo) -> str:
     lines += [
         "",
         paragraph(
+            "Each number is rounded to two decimals on its own, so a sum can differ "
+            "by 0.01 in the last digit from the two rows added by hand."
+        ),
+        "",
+        paragraph(
             "Because of the place row, the same word at a different place becomes a "
             "different row. Nobody chose these numbers: they started random, and "
             "training moved the ones it used."
@@ -259,14 +264,14 @@ def render_attention(demo: Demo) -> str:
     )
     share, number, head = focus
     place = int(blocks[number].attention[head, -1].argmax())
-    most_focused = (
-        f"Most focused: {block_label(number)}, head {head + 1}, gives {share:.0%} of "
-        f'its look to "{words[place]}".'
-    )
+    lines.append("")
+    if len(words) > 1:
+        most_focused = (
+            f"Most focused: {block_label(number)}, head {head + 1}, gives {share:.0%} "
+            f'of its look to "{words[place]}".'
+        )
+        lines += [most_focused, ""]
     lines += [
-        "",
-        most_focused,
-        "",
         paragraph(
             "The shares of one head add up to 100%. A token may look at itself and "
             "at earlier tokens, never at later ones. Each head then takes a blend of "

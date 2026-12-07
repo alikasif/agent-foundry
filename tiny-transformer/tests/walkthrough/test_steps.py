@@ -91,6 +91,13 @@ def test_claims_about_the_numbers_stay_true(loaded: tuple[TinyGPT, Tokenizer]):
     assert "training moved them" not in text
 
 
+def test_most_focused_line_needs_more_than_one_token(
+    loaded: tuple[TinyGPT, Tokenizer],
+):
+    assert "Most focused" in show_all(demo_for(loaded, PROMPTS[0]))
+    assert "Most focused" not in show_all(demo_for(loaded, "the"))
+
+
 def test_run_waits_between_steps_but_not_after_the_last(
     loaded: tuple[TinyGPT, Tokenizer],
 ):

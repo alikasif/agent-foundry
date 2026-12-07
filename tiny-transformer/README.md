@@ -27,9 +27,10 @@ uv run tiny demo --no-pause                   # all 8 steps at once
 uv run tiny demo --seed 1                     # other random picks in step 7
 ```
 
-The prompt must use only words the model knows: 28 words you can type, and `<end>`,
-which marks the end of a sentence. If it does not, the message lists them. It can be at most 15 words long, so that there is room for at least
-one word of answer. The demo shows the same numbers on every run: it loads the saved
+The prompt must use only the 28 words the model knows. A wrong word gives a message
+that lists them. The 29th entry, `<end>`, marks the end of a sentence and cannot be
+typed. The prompt can be at most 15 words long, so that there is room for at least one
+word of answer. The demo shows the same numbers on every run: it loads the saved
 weights in `checkpoints/tiny.pt` and uses a fixed seed.
 
 ## Reading order
@@ -58,10 +59,10 @@ Each step names the function it shows, so you can open that code next to the scr
    in the sentence picks another row. The model adds them, and the demo shows the sum.
    Nobody wrote these numbers; training moved the ones it used. The longest training
    sentence has 6 words, so places 6 to 15 (the demo counts from 0) were never used in
-   training and stay close to their random start. A prompt longer than 6 words works, but what the
-   model does with it is guesswork.
-3. **Query, key, value** (`Attention.forward`). Each token makes three rows from its own:
-   what it looks for, what it offers, what it hands over.
+   training and stay close to their random start. A prompt longer than 6 words works,
+   but what the model does with it is guesswork.
+3. **Query, key, value** (`Attention.forward`). Each token makes three rows from its
+   own: what it looks for, what it offers, what it hands over.
 4. **Attention** (`Attention.forward`). The last token compares its query with every key
    and gets a share for each earlier token. The grid shows those shares for every head.
 5. **Feed-forward** (`FeedForward.forward`). Each token, on its own, matches 128
@@ -102,13 +103,13 @@ The layout is GPT-2's. The sizes are what is shrunk.
 uv run tiny train
 ```
 
-It takes under a minute on a CPU (48 seconds on one Windows machine) and overwrites `checkpoints/tiny.pt`. Use
-`--checkpoint PATH` to save somewhere else. The loss ends near 0.365, which is the
-entropy of the training sentences: it cannot go lower, because the data itself is
-uncertain. After "the capital of poland is", the data says the capital 3 times out of 5,
-and `old` and `big` once each. A model that has learned this gives the capital a
-probability of about 0.6, not 1. The trained model gives 0.64 to 0.66: close to 0.6,
-but not equal.
+It takes under a minute on a CPU (48 seconds on one Windows machine) and overwrites
+`checkpoints/tiny.pt`. Use `--checkpoint PATH` to save somewhere else. The loss ends
+near 0.365, which is the entropy of the training sentences: it cannot go lower, because
+the data itself is uncertain. After "the capital of poland is", the data says the
+capital 3 times out of 5, and `old` and `big` once each. A model that has learned this
+gives the capital a probability of about 0.6, not 1. The trained model gives 0.64 to
+0.66: close to 0.6, but not equal.
 
 Retrained weights can differ in the third decimal on another machine.
 
@@ -178,13 +179,13 @@ Try `uv run tiny demo "the capital of italy is" --no-pause` and look at steps 5 
 there, feed-forward takes `rome` from 79.7% down to 64.5% and gives `old` and `big`
 17.7% each.
 
-So block 2 feed-forward does not simply "recall the capital". Whatever attention
-brought in, the row ends with about 64% to 66% on the capital and about 17% each on
-`old` and `big`. That is close to the training sentences: 3 of 5 name the capital, and
-1 of 5 each say `old` and `big`. These peeks cannot prove what the patterns store, but they
-suggest that attention finds the country (and often starts the capital), and that
-feed-forward settles how sure the model is. This model does not split the work as
-neatly as the textbook story says.
+So block 2 feed-forward does not simply "recall the capital". Whatever attention brought
+in, the row ends with about 64% to 66% on the capital and 17% to 18% each on `old` and
+`big`. That is close to the training sentences: 3 of 5 name the capital, and 1 of 5 each
+say `old` and `big`. These peeks cannot prove what the patterns store, but they suggest
+that attention finds the country (and often starts the capital), and that feed-forward
+settles how sure the model is. This model does not split the work as neatly as the
+textbook story says.
 
 For a prompt that is not "the capital of X is", the demo shows whatever the model does
 there. For example, `warsaw is the capital of poland` ends in `<end>` with probability
