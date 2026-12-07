@@ -149,7 +149,7 @@ class Attention(nn.Module):
 
         attention = probabilities(scores)  # (batch, heads, tokens, total)
         if trace is not None:
-            trace.attention = attention[0].detach()  # (heads, tokens, tokens)
+            trace.attention = attention[0].detach()  # (heads, tokens, total)
 
         # Each token takes a blend of the values, weighted by attention.
         blend = attention @ value  # (batch, heads, tokens, head_width)
@@ -229,7 +229,8 @@ class TinyGPT(nn.Module):
         x is (batch, tokens, width). A single row (width,) works too.
         """
         normed = self.final_norm(x)  # (batch, tokens, width)
-        return normed @ self.token_table.T  # (batch, tokens, vocab)
+        flipped = self.token_table.T  # (width, vocab)
+        return normed @ flipped  # (batch, tokens, vocab)
 
     def guess(self, x: Tensor) -> Tensor:
         """Probabilities for the next word after the last token, for batch item 0."""
@@ -266,6 +267,7 @@ class TinyGPT(nn.Module):
             trace.ids = ids[0].detach()  # (tokens,)
             trace.token_rows = token_rows[0].detach()  # (tokens, width)
             trace.position_rows = position_rows.detach()  # (tokens, width)
+            trace.embedding = x[0].detach()  # (tokens, width)
 
         new_cache: list[BlockCache] = []
         for number, block in enumerate(self.blocks):

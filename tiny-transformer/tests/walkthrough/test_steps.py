@@ -18,7 +18,13 @@ from tiny_transformer.walkthrough.steps import (
 PROJECT = Path(__file__).parents[2]
 SOURCE = PROJECT / "src" / "tiny_transformer"
 CHECKPOINT = PROJECT / "checkpoints" / "tiny.pt"
-PROMPTS = ["the capital of poland is", "the", "warsaw is the capital of poland"]
+LONGEST_WORD = "capital"
+PROMPTS = [
+    "the capital of poland is",
+    "the",
+    "warsaw is the capital of poland",
+    " ".join([LONGEST_WORD] * 15),  # the longest prompt that fits
+]
 MAX_LINE = 88
 
 
@@ -67,6 +73,22 @@ def test_random_picks_repeat_with_same_seed(loaded: tuple[TinyGPT, Tokenizer]):
     # Different seeds give different picks, so the seed is really used.
     seen = {tuple(random_picks(demo_for(loaded, PROMPTS[0], seed=s))) for s in range(8)}
     assert len(seen) > 1
+
+
+def test_embedding_step_shows_the_sum(loaded: tuple[TinyGPT, Tokenizer]):
+    demo = demo_for(loaded, PROMPTS[0])
+    text = show_all(demo)
+    first_sum = " ".join(f"{v:+.2f}" for v in demo.trace.embedding[0, :6].tolist())
+    assert f"sum        {first_sum} ... (32 numbers)" in text
+
+
+def test_claims_about_the_numbers_stay_true(loaded: tuple[TinyGPT, Tokenizer]):
+    text = " ".join(show_all(demo_for(loaded, PROMPTS[0])).split())  # undo wrapping
+    # Each head reads all the numbers of a token and makes a shorter row from them.
+    assert "reads all 32 numbers" in text
+    assert "makes rows of 16" in text
+    # The model has only seen the first six places in training; do not claim more.
+    assert "training moved them" not in text
 
 
 def test_run_waits_between_steps_but_not_after_the_last(

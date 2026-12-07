@@ -36,6 +36,10 @@ line-length = 88
 # Ruff formats Python code blocks inside Markdown; keep it off the plan and spec.
 extend-exclude = ["docs"]
 
+[tool.ruff.lint]
+# Keep the ruff default rules, and also report lines longer than 88 characters.
+extend-select = ["E501"]
+
 [tool.pyrefly]
 # Mirror pytest's pythonpath so tests can import shared helpers as ``tests.*``.
 search-path = ["src", "."]

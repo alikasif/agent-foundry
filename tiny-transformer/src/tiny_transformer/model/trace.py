@@ -12,6 +12,7 @@ from torch import Tensor
 
 
 def empty() -> Tensor:
+    """A tensor with no numbers, the starting value of every field below."""
     return torch.zeros(0)
 
 
@@ -35,5 +36,7 @@ class Trace:
     ids: Tensor = field(default_factory=empty)  # (tokens,)
     token_rows: Tensor = field(default_factory=empty)  # (tokens, width)
     position_rows: Tensor = field(default_factory=empty)  # (tokens, width)
+    embedding: Tensor = field(default_factory=empty)  # (tokens, width)
+    """The word row plus the place row: what the first block receives."""
     blocks: list[BlockTrace] = field(default_factory=list)
     scores: Tensor = field(default_factory=empty)  # (vocab,) for the last token

@@ -23,7 +23,7 @@ from tiny_transformer.model.tokenizer import Tokenizer
 from tiny_transformer.training.corpus import make_tokenizer, sentences
 
 LEARNING_RATE = 3e-3
-"""How far each weight moves per nudge."""
+"""Roughly how far a weight moves per nudge. AdamW adjusts it for each weight."""
 
 SKIP = -100
 """A target of -100 is ignored by cross_entropy. Padding gets this target."""
@@ -37,20 +37,17 @@ def make_batch(texts: list[str], tokenizer: Tokenizer) -> tuple[Tensor, Tensor]:
         inputs    the capital of peru is lima
         targets   capital of peru is lima END
     """
+    sentences_as_ids = [tokenizer.encode(text) for text in texts]
+    longest = max(len(ids) for ids in sentences_as_ids)
+
     inputs: list[list[int]] = []
     targets: list[list[int]] = []
-    for text in texts:
-        ids = tokenizer.encode(text)
-        inputs.append(ids)
-        targets.append(ids[1:] + [END_ID])
-
-    longest = max(len(ids) for ids in inputs)
-    for ids, answers in zip(inputs, targets):
+    for ids in sentences_as_ids:
         padding = longest - len(ids)
         # Padding goes after the sentence. The model never looks ahead, so it cannot
         # change the scores of the real words, and its targets are skipped.
-        ids.extend([END_ID] * padding)
-        answers.extend([SKIP] * padding)
+        inputs.append(ids + [END_ID] * padding)
+        targets.append(ids[1:] + [END_ID] + [SKIP] * padding)
     return torch.tensor(inputs), torch.tensor(targets)  # both (batch, tokens)
 
 
@@ -68,7 +65,8 @@ def train(
     model = TinyGPT(Config(vocab_size=len(tokenizer.words)))
     inputs, targets = make_batch(sentences(), tokenizer)  # (batch, tokens)
 
-    # AdamW decides how far to move each weight. It remembers the recent steps.
+    # AdamW starts from LEARNING_RATE and adjusts it for each weight, using what
+    # it remembers of the recent steps.
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
 
     for step in range(1, steps + 1):

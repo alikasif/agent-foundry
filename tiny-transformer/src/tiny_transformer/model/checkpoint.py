@@ -28,7 +28,7 @@ def load_checkpoint(path: Path) -> tuple[TinyGPT, Tokenizer]:
     """Rebuild the model and the tokenizer from a file made by `save_checkpoint`.
 
     `weights_only=True` means the file may hold only numbers, text and tensors, so
-    loading it cannot run any code.
+    loading it does not run code hidden in the file.
     """
     checkpoint = torch.load(path, weights_only=True)
     config = Config(**checkpoint["config"])

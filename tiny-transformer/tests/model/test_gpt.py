@@ -87,6 +87,9 @@ def test_trace_records_the_last_token_guesses():
     assert trace.ids.tolist() == [3, 1, 4, 1, 5, 9]
     assert trace.token_rows.shape == (6, 32)
     assert trace.position_rows.shape == (6, 32)
+    # The embedding is what the first block receives: word row plus place row.
+    assert trace.embedding.shape == (6, 32)
+    assert torch.equal(trace.embedding, trace.token_rows + trace.position_rows)
     assert len(trace.blocks) == 2
     block = trace.blocks[0]
     assert block.query.shape == (2, 6, 16)

@@ -64,6 +64,7 @@ def demo(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Read the command line and run `train` or `demo`."""
     use_utf8_output()
     parser = argparse.ArgumentParser(prog="tiny", description="A very small GPT.")
     commands = parser.add_subparsers(dest="command", required=True)

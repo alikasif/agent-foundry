@@ -25,7 +25,7 @@ WIDTH = 88
 """No line on screen is longer than this."""
 
 BAR = 20
-"""How many characters a bar of 100% takes, when guesses are listed one under another."""
+"""How many characters a bar of 100% takes, when guesses are listed in one column."""
 
 SMALL_BAR = 8
 """The same, when two lists of guesses sit side by side."""
@@ -66,7 +66,7 @@ def make_demo(model: TinyGPT, tokenizer: Tokenizer, prompt: str, seed: int = 0) 
 
 
 def random_picks(demo: Demo, count: int = PICKS) -> list[int]:
-    """Pick `count` words at random from the final probabilities. Same seed, same picks."""
+    """Pick `count` words at random from the final probabilities, with the seed."""
     probs = probabilities(demo.trace.scores)  # (vocab,)
     generator = torch.Generator().manual_seed(demo.seed)
     return [pick_random(probs, generator) for _ in range(count)]
@@ -113,6 +113,11 @@ def last_word(demo: Demo) -> str:
     return demo.tokenizer.words[demo.ids[-1]]
 
 
+def counted(amount: int, noun: str) -> str:
+    """`1 token`, `5 tokens`."""
+    return f"{amount} {noun}" + ("" if amount == 1 else "s")
+
+
 def block_label(number: int) -> str:
     """Blocks are counted from 0 in the code and from 1 on screen."""
     return f"block {number + 1}"
@@ -153,8 +158,9 @@ def render_embeddings(demo: Demo) -> str:
     lines = [
         paragraph(
             f"Give each token two rows of {width} numbers: a word row, which says "
-            "which word it is, and a place row, which says where it sits. Such a row "
-            "is called an embedding."
+            "which word it is, and a place row, which says where it sits. The model "
+            "adds the two, number by number. The sum is the token's embedding, the "
+            "row that goes into the first block."
         ),
         "",
     ]
@@ -163,12 +169,13 @@ def render_embeddings(demo: Demo) -> str:
         lines.append(f"  {place}  {word}")
         lines.append(f"       word row   {numbers(trace.token_rows[place])}")
         lines.append(f"       place row  {numbers(trace.position_rows[place])}")
+        lines.append(f"       sum        {numbers(trace.embedding[place])}")
     lines += [
         "",
         paragraph(
-            "The model adds the two rows, number by number, so the same word at a "
-            "different place becomes a different row. Nobody chose these numbers: "
-            "they started random and training moved them."
+            "Because of the place row, the same word at a different place becomes a "
+            "different row. Nobody chose these numbers: they started random, and "
+            "training moved the ones it used."
         ),
     ]
     return "\n".join(lines)
@@ -190,10 +197,11 @@ def render_query_key_value(demo: Demo) -> str:
         ),
         "",
         paragraph(
-            f'Shown for the last token, "{last_word(demo)}", in block 1, head 1. A head '
-            "is one small attention unit; each block has "
-            f"{heads} of them, each with its own tables, and each works on "
-            f"{query.numel()} numbers of the {demo.trace.token_rows.shape[1]}."
+            f'Shown for the last token, "{last_word(demo)}", in block 1, head 1. '
+            f"A head is one small attention unit; each block has {heads} of them, "
+            "each with "
+            f"its own tables. A head reads all {demo.trace.embedding.shape[1]} "
+            f"numbers of a token and makes rows of {query.numel()} from them."
         ),
         "",
         f"  query  {numbers(query)}",
@@ -201,9 +209,9 @@ def render_query_key_value(demo: Demo) -> str:
         f"  value  {numbers(value)}",
         "",
         paragraph(
-            f"All {tokens} tokens get their own key and value. Step 4 compares this "
-            "query with every key. (Before this, the row is rescaled to a steady "
-            "size, a tidy-up called layer norm.)"
+            f"Every token gets its own key and value ({tokens} in all). Step 4 "
+            "compares this query with every key. (Before this, the row is rescaled to "
+            "a steady size, a tidy-up called layer norm.)"
         ),
     ]
     return "\n".join(lines)
@@ -222,8 +230,8 @@ def render_attention(demo: Demo) -> str:
 
     lines = [
         paragraph(
-            f'Decide how much the last token, "{last_word(demo)}", looks at each token. '
-            "A query that matches a key means a bigger share. Attention is this "
+            f'Decide how much the last token, "{last_word(demo)}", looks at each '
+            "token. A query that matches a key means a bigger share. Attention is this "
             "looking, and each head makes its own shares."
         ),
         "",
@@ -262,9 +270,9 @@ def render_attention(demo: Demo) -> str:
         paragraph(
             "The shares of one head add up to 100%. A token may look at itself and "
             "at earlier tokens, never at later ones. Each head then takes a blend of "
-            "the value rows, weighted by these shares, joins its blend with the other "
-            "head's, and adds the result to the token's row. Added, not swapped in: "
-            "what the row already held stays."
+            "the value rows, weighted by these shares. The blends of all heads are "
+            "joined, passed through one more table, and added to the token's row. "
+            "Added, not swapped in: what the row already held stays."
         ),
     ]
     return "\n".join(lines)
@@ -283,7 +291,8 @@ def render_feed_forward(demo: Demo) -> str:
         "",
         paragraph(
             "Below is a peek at what the model would guess just before and just after "
-            "this step. It is not a real output: the model gives one real answer, at the very end. "
+            "this step. It is not a real output: the model gives one real answer, at "
+            "the very end. "
             "To peek, we read the half-finished row the way the final readout would "
             "(researchers call this a logit lens). Early on, the row may still look "
             "mostly like the last word itself."
@@ -406,7 +415,8 @@ def render_repeat(demo: Demo) -> str:
         paragraph(
             "Add the picked word to the text and run the model again, until it picks "
             "<end> or the context window (the most tokens it can hold, here "
-            f"{demo.model.config.context}) is full. Here the top word is picked each time."
+            f"{demo.model.config.context}) is full. Here the top word is picked each "
+            "time."
         ),
         "",
         "  pass  fed in    picked         cache holds",
@@ -415,9 +425,9 @@ def render_repeat(demo: Demo) -> str:
     for number, token in enumerate(answer, start=1):
         fed = token.cached_tokens - before
         before = token.cached_tokens
-        feed = f"{fed} token" + ("" if fed == 1 else "s")
+        feed = counted(fed, "token")
         picked = f"{words[token.token_id]} {token.probability:.1%}"
-        cache = f"{token.cached_tokens} tokens, {token.cache_bytes:,} bytes"
+        cache = f"{counted(token.cached_tokens, 'token')}, {token.cache_bytes:,} bytes"
         lines.append(f"  {number:<6}{feed:<10}{picked:<15}{cache}")
 
     text = demo.tokenizer.decode(demo.ids + [token.token_id for token in answer])
@@ -468,7 +478,7 @@ def run(
     config = demo.model.config
     parameters = sum(table.numel() for table in demo.model.parameters())
     prompt = demo.tokenizer.decode(demo.ids)
-    show(f'Prompt: "{prompt}"')
+    show(paragraph(f'Prompt: "{prompt}"'))
     show(
         paragraph(
             f"The model reads the prompt and works out the next word in {len(STEPS)} "

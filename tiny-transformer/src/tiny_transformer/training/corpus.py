@@ -1,9 +1,12 @@
 """The training text: 72 short sentences about the capitals of eight countries.
 
-The model learns from these sentences and nothing else. Each country has nine, so
-after "the capital of poland is" the data says `warsaw` three times out of five,
-`old` once and `big` once. A model that has really learned the data says `warsaw`
-with a probability of about 0.6.
+The model learns from these sentences and nothing else. Each country has nine.
+Five of them start with "the capital of X is", and those five end in the capital
+three times, in `old` once and in `big` once. So after "the capital of poland is"
+the data says `warsaw` three times out of five, and a model that has really learned
+the data says `warsaw` with a probability of about 0.6.
+
+The longest sentence has 6 words, so the model only ever sees the first six places.
 """
 
 from tiny_transformer.model.tokenizer import Tokenizer
