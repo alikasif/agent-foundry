@@ -94,15 +94,19 @@ TOUR = [
         title="Attention: who looks at whom",
         caption=(
             "A query that matches a key means a bigger share of attention. Each head "
-            "decides how much the last token looks at each token, and the shares of "
-            "one head add up to 100%. A token may look at itself and at earlier "
-            "tokens, never at later ones. Each head then takes a blend of the value "
-            "rows, weighted by these shares, and the blends are added to the "
-            "token's row. Added, not swapped in: what the row already held stays."
+            "decides how much every token looks at each token. In a head's grid each "
+            "row is one token looking back, and the shares in a row add up to 100%. "
+            "A token may look at itself and at earlier tokens, never at later ones. "
+            "Each head then takes a blend of the value rows, weighted by these "
+            "shares, and the blends are added to the token's row. Added, not "
+            "swapped in: what the row already held stays."
         ),
         notes=(
             PolandNote(
-                text="Block 2, head 1 puts almost all of its attention on 'poland'.",
+                text=(
+                    "From the last word, 'is' (bottom row), block 2 head 1 puts almost "
+                    "all of its attention on 'poland'."
+                ),
                 requires=all_on(),
             ),
             PolandNote(
@@ -120,7 +124,8 @@ TOUR = [
         caption=(
             "Each token, on its own, is matched against many learned patterns. The "
             "patterns that match recall an answer, and the answer is added to the "
-            "token's row. The guesses shown here are a peek, not a real output: the "
+            "token's row. The two guess lists show the selected word's top guesses "
+            "before and after this step. They are a peek, not a real output: the "
             "half-finished row is read the way the final readout would read it. "
             "The model gives one real answer, at the very end."
         ),

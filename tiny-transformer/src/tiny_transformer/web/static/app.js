@@ -116,7 +116,12 @@ async function post(url, body) {
   } catch (error) {
     throw new ApiError("Could not reach the server. Is `tiny serve` still running?", []);
   }
-  const data = await response.json();
+  let data;
+  try {
+    data = await response.json();
+  } catch (error) {
+    throw new ApiError(`The server had an error (HTTP ${response.status}).`, []);
+  }
   if (!response.ok) throw new ApiError(data.message, data.unknown_words || []);
   return data;
 }
@@ -373,7 +378,7 @@ function renderPanel() {
   const panel = $("panel");
   clear(panel);
   if (!state.run) {
-    panel.append(el("p", "empty", "Fix the prompt above to see the model's numbers."));
+    panel.append(el("p", "empty", "Fix the problem above to see the model's numbers."));
     return;
   }
   const head = el("div", "panel-head");
@@ -542,16 +547,26 @@ function renderAttention(run) {
 function renderFeedForward(run) {
   const block = run.blocks[state.block - 1];
   const token = selectedToken();
+  const word = run.words[token];
   const strengths = block.pattern_strengths[token];
   const max = maxAbs(strengths);
   const view = el("div");
-  view.append(hint(`Block ${block.number}. How strongly "${run.words[token]}" matches each learned pattern.`));
-  const bars = el("div", "bar-strip");
+  view.append(hint(`Block ${block.number}. How strongly "${word}" matches each learned pattern.`));
+  if (block.skipped) {
+    const note = hint("This block is skipped: the patterns still match, but nothing they recall is added. ");
+    note.append(el("span", "tag-off", "off: not added"));
+    view.append(note);
+  }
+  const bars = el("div", block.skipped ? "bar-strip off" : "bar-strip");
   bars.style.gridTemplateColumns = `repeat(${strengths.length}, 1fr)`;
   strengths.forEach((value, index) => {
     const bar = el("div", "bar");
     bar.style.height = max === 0 ? "1px" : `${(Math.abs(value) / max) * 100}%`;
-    bar.style.background = value >= 0 ? `rgb(${BLUE.join(",")})` : `rgb(${ORANGE.join(",")})`;
+    // Orange above zero, blue below, as in the rest of the page. A skipped block's
+    // bars are left to the stylesheet, which greys them.
+    if (!block.skipped) {
+      bar.style.background = value >= 0 ? `rgb(${ORANGE.join(",")})` : `rgb(${BLUE.join(",")})`;
+    }
     bar.title = `pattern ${index + 1}: ${value}`;
     bars.append(bar);
   });
@@ -559,13 +574,23 @@ function renderFeedForward(run) {
   view.append(el("h3", "", "Size of what feed-forward added to each token"));
   view.append(sizeBars(block.feed_forward_added, run.words, token, block.skipped));
   if (block.skipped) view.append(hint("This block is skipped: nothing was added."));
+  view.append(
+    hint(`Top 5 guesses for the word after "${word}", just before and just after feed-forward (temperature 1).`),
+  );
+  const columns = el("div", "columns");
+  const before = el("div");
+  before.append(el("h3", "", "before feed-forward"), topList(block.guesses_after_attention[token]));
+  const after = el("div");
+  after.append(el("h3", "", "after feed-forward"), topList(block.guesses_after_block[token]));
+  columns.append(before, after);
+  view.append(columns);
   return view;
 }
 
 function renderGuesses(run) {
   const token = selectedToken();
   const view = el("div");
-  view.append(hint(`Top 5 guesses for the word after "${run.words[token]}", read out at each stage.`));
+  view.append(hint(`Top 5 guesses for the word after "${run.words[token]}", read out at each stage (temperature 1; the temperature box only changes the Pick view).`));
   const columns = el("div", "columns");
   for (const block of run.blocks) {
     const column = el("div");

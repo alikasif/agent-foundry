@@ -40,13 +40,26 @@ function blockSetKey(blocks) {
   return [...blocks].sort((a, b) => a - b).join("|");
 }
 
+/* What the run on screen really had switched off, read from its own answer. */
+function runHeadsOff(run) {
+  return run.blocks.flatMap((block) => block.heads_off.map((head) => [block.number, head]));
+}
+
+function runBlocksOff(run) {
+  return run.blocks.filter((block) => block.skipped).map((block) => block.number);
+}
+
+/* A note is about the numbers on screen, so it is checked against the run that
+ * drew them (state.run), not against the controls, which may already have changed
+ * while the next run is on its way. */
 function noteApplies(note) {
-  if (!state.run) return false; // no run on screen, so no numbers to talk about
-  if (normalisePrompt(state.prompt) !== POLAND_PROMPT) return false;
+  const run = state.run;
+  if (!run) return false; // no run on screen, so no numbers to talk about
+  if (normalisePrompt(run.prompt) !== POLAND_PROMPT) return false;
   const { requires } = note;
-  if (headSetKey(state.switches.heads_off) !== headSetKey(requires.heads_off)) return false;
-  if (blockSetKey(state.switches.blocks_off) !== blockSetKey(requires.blocks_off)) return false;
-  if (requires.temperature !== undefined && state.temperature !== requires.temperature) {
+  if (headSetKey(runHeadsOff(run)) !== headSetKey(requires.heads_off)) return false;
+  if (blockSetKey(runBlocksOff(run)) !== blockSetKey(requires.blocks_off)) return false;
+  if (requires.temperature !== undefined && run.final.temperature !== requires.temperature) {
     return false;
   }
   return true;
@@ -146,11 +159,13 @@ function goToStep(index) {
 }
 
 function startTour() {
-  // A tour always starts from the model as trained, on the default prompt.
+  // A tour always starts from the model as trained: default prompt, temperature 1.
   state.switches = { heads_off: [], blocks_off: [] };
   state.token = null;
   state.prompt = state.info.default_prompt;
   $("prompt").value = state.info.default_prompt;
+  state.temperature = 1.0;
+  $("temperature").value = "1.0";
   tour.active = true;
   $("tour-button").textContent = RESTART_LABEL;
   refresh();

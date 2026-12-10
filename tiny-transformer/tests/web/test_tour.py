@@ -80,6 +80,18 @@ def test_tour_captions_are_prompt_free():
         assert "warsaw" not in text
 
 
+def test_attention_caption_says_each_row_adds_up():
+    step = next(step for step in TOUR if step.id == "attention")
+    assert "each row is one token looking back" in step.caption
+    assert "shares in a row add up to 100%" in step.caption
+    assert "one head add up" not in step.caption
+
+
+def test_feed_forward_caption_points_at_the_before_and_after_lists():
+    step = next(step for step in TOUR if step.id == "feed_forward")
+    assert "before and after" in step.caption
+
+
 def test_tour_json_shape():
     steps = tour_json()
     assert len(steps) == 8
@@ -95,8 +107,9 @@ def test_tour_json_shape():
 
 def test_poland_head_attention_note(loaded: Loaded):
     text = note_text("attention", ALL_ON)
-    assert "block 2, head 1" in text.lower()
-    assert "'poland'" in text
+    assert "block 2 head 1" in text.lower()
+    assert "last word" in text and "(bottom row)" in text
+    assert "'is'" in text and "'poland'" in text
     result = run_with(loaded, ALL_ON)
     last_row = result["blocks"][1]["attention"][0][-1]  # block 2, head 1, last token
     assert last_row[result["words"].index("poland")] > 0.95

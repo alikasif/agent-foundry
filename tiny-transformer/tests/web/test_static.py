@@ -64,3 +64,31 @@ def test_readme_mentions_serve():
     assert "uv run tiny serve" in readme
     for text in ["Interactive page", "512 bytes", "Italy"]:
         assert text in readme
+
+
+def test_temperature_input_accepts_any_decimal():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    tag = html.split('id="temperature"')[1].split(">")[0]
+    assert 'step="any"' in tag  # step="0.1" would block 0.25 on submit
+    seed = html.split('id="seed"')[1].split(">")[0]
+    assert 'step="1"' in seed
+
+
+def test_page_wording_and_server_error_fallback():
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "Fix the problem above" in app
+    assert "Fix the prompt above" not in app
+    assert "The server had an error (HTTP" in app
+    assert "before feed-forward" in app and "after feed-forward" in app
+    assert "(temperature 1" in app
+
+
+def test_notes_are_checked_against_the_run_on_screen():
+    source = (STATIC / "tour.js").read_text(encoding="utf-8")
+    start = source.index("function noteApplies")
+    body = source[start : source.index("\n}\n", start)]
+    assert "state.run" in body
+    assert "state.switches" not in body
+    assert "state.prompt" not in body
+    assert "state.temperature" not in body
+    assert "state.temperature = 1.0;" in source  # startTour resets it

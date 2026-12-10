@@ -542,6 +542,14 @@ button:disabled {
   min-height: 1px;
 }
 
+.bar-strip.off {
+  opacity: 0.55;
+}
+
+.bar-strip.off .bar {
+  background: var(--off);
+}
+
 /* guesses and pick */
 
 .columns {
