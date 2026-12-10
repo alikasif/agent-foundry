@@ -1,0 +1,49 @@
+[project]
+name = "tiny-transformer"
+version = "0.1.0"
+description = "A very small GPT, really trained, that shows how a transformer works"
+requires-python = ">=3.13"
+dependencies = [
+    # Our code never imports numpy. torch looks for it at start-up and prints a
+    # warning when it is missing, which would open every demo with noise.
+    "numpy>=2.5.5",
+    "torch>=2.15.0",
+]
+
+[project.scripts]
+tiny = "tiny_transformer.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyrefly>=1.5.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tiny_transformer"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+# Ruff formats Python code blocks inside Markdown; keep it off the plan and spec.
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+# Keep the ruff default rules, and also report lines longer than 88 characters.
+extend-select = ["E501"]
+
+[tool.pyrefly]
+# Mirror pytest's pythonpath so tests can import shared helpers as ``tests.*``.
+search-path = ["src", "."]
+project-includes = [
+    "**/*.py*",
+    "**/*.ipynb",
+]
