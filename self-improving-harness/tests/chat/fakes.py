@@ -1,7 +1,7 @@
 """A session that needs no model and no Docker, over a real copy."""
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
 from io import StringIO
 from pathlib import Path
@@ -9,6 +9,7 @@ from pathlib import Path
 from rich.console import Console
 
 from harness.agent.session import Step
+from harness.chat.commands.registry import Command
 from harness.chat.terminal import run_chat
 from harness.memory.store import MemoryStore
 from harness.metering.estimate import History
@@ -110,6 +111,7 @@ def chat_with(
     history: History | None = None,
     memory: MemoryStore | None = None,
     project: str | None = None,
+    extra_commands: Sequence[Command] = (),
 ) -> tuple[str, Script]:
     """Run a whole chat; return what was printed and the script."""
     out = StringIO()
@@ -127,5 +129,6 @@ def chat_with(
         history=history,
         memory=memory,
         project=project,
+        extra_commands=extra_commands,
     )
     return out.getvalue(), script
