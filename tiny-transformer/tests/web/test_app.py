@@ -1,3 +1,5 @@
+import math
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -113,3 +115,34 @@ def test_generate_defaults(client: TestClient):
 def test_generate_bad_words_and_picker_400(client: TestClient):
     assert client.post("/api/generate", json=body(words=0)).status_code == 400
     assert client.post("/api/generate", json=body(picker="best")).status_code == 400
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_no_generated_docs_pages(client: TestClient, path: str):
+    # FastAPI's docs pages load scripts from a CDN; the page must work offline.
+    assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize("temperature", [1e-40, 1e-60])
+def test_tiny_temperature_runs_not_500(client: TestClient, temperature: float):
+    response = client.post("/api/run", json=body(temperature=temperature))
+    assert response.status_code == 200
+    final = response.json()["final"]
+    assert final["likeliest"] == "warsaw"
+    assert final["random_pick"] == "warsaw"
+    assert all(math.isfinite(entry["probability"]) for entry in final["top"])
+
+
+@pytest.mark.parametrize("temperature", [1e-40, 1e-60])
+def test_tiny_temperature_generate_random_not_500(
+    client: TestClient, temperature: float
+):
+    response = client.post(
+        "/api/generate", json=body(picker="random", temperature=temperature, words=5)
+    )
+    assert response.status_code == 200
+    steps = response.json()["steps"]
+    assert steps
+    for step in steps:
+        assert math.isfinite(step["probability"])
+        assert all(math.isfinite(entry["probability"]) for entry in step["top"])

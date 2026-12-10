@@ -101,6 +101,17 @@ def test_lower_temperature_sharpens():
     assert cold > normal > hot
 
 
+@pytest.mark.parametrize("tiny", [1e-40, 1e-45, 1e-60])
+def test_tiny_temperature_is_finite_and_picks_the_top(tiny):
+    torch.manual_seed(0)
+    scores = torch.randn(VOCAB)
+    probs = with_temperature(scores, tiny)
+    assert torch.isfinite(probs).all()
+    assert abs(float(probs.sum().item()) - 1.0) < 1e-6
+    assert int(probs.argmax().item()) == int(scores.argmax().item())
+    pick_random(probs, torch.Generator().manual_seed(0))  # does not raise
+
+
 @pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf")])
 def test_temperature_must_be_positive(bad):
     with pytest.raises(ValueError, match="temperature must be above 0"):

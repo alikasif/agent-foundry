@@ -147,3 +147,21 @@ def test_pick_port_falls_back_when_busy():
         assert chosen > 0
     finally:
         busy.close()
+
+
+@pytest.mark.parametrize("port", ["0", "-1", "65536", "99999999999999999999", "abc"])
+def test_serve_rejects_a_bad_port(port: str, capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit) as stopped:
+        main(["serve", "--no-open", "--port", port])
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    assert "port" in error
+    assert "1 to 65535" in error or "not a number" in error
+    assert "Traceback" not in error
+    assert "OverflowError" not in error
+
+
+@pytest.mark.parametrize("port", ["1", "8000", "65535"])
+def test_serve_accepts_ports_in_range(port: str, served: dict):
+    main(["serve", "--no-open", "--port", port])
+    assert isinstance(served["port"], int)

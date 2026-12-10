@@ -66,6 +66,17 @@ def demo(args: argparse.Namespace) -> None:
         print()  # leave the terminal on a fresh line, and say nothing else
 
 
+def port_number(text: str) -> int:
+    """An argparse type: a whole number from 1 to 65535."""
+    try:
+        number = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not 1 <= number <= 65535:
+        raise argparse.ArgumentTypeError("the port must be from 1 to 65535")
+    return number
+
+
 def pick_port(wanted: int) -> int:
     """`wanted` if it is free on 127.0.0.1, else any free port."""
     for port in (wanted, 0):  # port 0 asks the system for a free one
@@ -139,7 +150,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     serve_command.add_argument(
         "--port",
-        type=int,
+        type=port_number,
         default=8000,
         help="the port to listen on; a free one is used if it is busy "
         "(default: %(default)s)",

@@ -20,7 +20,7 @@ from tiny_transformer.model.gpt import TinyGPT
 from tiny_transformer.model.switches import Switches
 from tiny_transformer.model.tokenizer import PromptError, Tokenizer
 from tiny_transformer.model.trace import Trace
-from tiny_transformer.web.payload import rounded, top_words
+from tiny_transformer.web.payload import DECIMALS, rounded, top_words
 
 WARNING_WORDS = 7
 """From this many words on, the prompt reaches place rows that were never trained."""
@@ -196,7 +196,7 @@ def generate_words(
         "steps": [
             {
                 "word": tokenizer.words[step.token_id],
-                "probability": round(step.probability, 4),
+                "probability": round(step.probability, DECIMALS),
                 "top": top_words(step.probs, tokenizer),
                 "cached_tokens": step.cached_tokens,
                 "cache_bytes": step.cache_bytes,

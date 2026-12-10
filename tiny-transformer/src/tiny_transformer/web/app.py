@@ -70,7 +70,10 @@ def validation_message(error: RequestValidationError) -> str:
 
 def create_app(model: TinyGPT, tokenizer: Tokenizer) -> FastAPI:
     """Build the app for one loaded model."""
-    app = FastAPI(title="Tiny Transformer")
+    # No /docs, /redoc or openapi.json: their pages load scripts from a CDN.
+    app = FastAPI(
+        title="Tiny Transformer", docs_url=None, redoc_url=None, openapi_url=None
+    )
 
     @app.exception_handler(RunError)
     def handle_run_error(request: Request, error: RunError) -> JSONResponse:

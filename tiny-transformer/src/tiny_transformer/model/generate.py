@@ -48,7 +48,10 @@ def with_temperature(scores: Tensor, temperature: float) -> Tensor:
     """
     if not math.isfinite(temperature) or temperature <= 0:
         raise ValueError("temperature must be above 0")
-    return probabilities(scores / temperature)
+    # Shift first, then divide: a tiny temperature would overflow `scores / T`.
+    shifted = scores - scores.max()  # (vocab,) the biggest score is now 0
+    scaled = torch.where(shifted == 0, shifted, shifted / temperature)  # (vocab,)
+    return probabilities(scaled)
 
 
 @dataclass(frozen=True)
