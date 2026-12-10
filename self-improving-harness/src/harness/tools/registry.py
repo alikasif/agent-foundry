@@ -20,11 +20,13 @@ def build_tools(
     descriptions: dict[str, str],
     web_search: Callable[..., Coroutine[Any, Any, dict]] | None = None,
     memory: dict[str, Callable[..., Coroutine[Any, Any, dict]]] | None = None,
+    extra: dict[str, Callable[..., Coroutine[Any, Any, dict]]] | None = None,
 ) -> list[BaseTool]:
     """The tools of one chat.
 
     ``web_search`` is left out unless one is given, and so are the memory tools
     (``remember``, ``recall``, ``update``, ``forget``): all four or none.
+    ``extra`` tools come last.
     """
     functions: dict[str, Callable[..., Coroutine[Any, Any, dict]]] = {
         "plan": make_plan(plan_state),
@@ -34,7 +36,25 @@ def build_tools(
     if web_search is not None:
         functions["web_search"] = web_search
     functions.update(memory or {})
+    functions.update(extra or {})
     return [
         DescribedTool(function, descriptions[name])
         for name, function in functions.items()
+    ]
+
+
+def build_look_tools(
+    container: Container,
+    interpreter: Interpreter,
+    descriptions: dict[str, str],
+    extra: dict[str, Callable[..., Coroutine[Any, Any, dict]]],
+) -> list[BaseTool]:
+    """The tools of a planner: it only looks, so it needs no ``plan``."""
+    return [
+        DescribedTool(make_bash(container), descriptions["look_bash"]),
+        DescribedTool(make_python(interpreter), descriptions["look_python"]),
+        *(
+            DescribedTool(function, descriptions[name])
+            for name, function in extra.items()
+        ),
     ]

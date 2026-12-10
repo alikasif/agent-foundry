@@ -27,6 +27,10 @@ def test_every_tool_has_a_description() -> None:
         "recall",
         "update",
         "forget",
+        "propose",
+        "ask_user",
+        "look_bash",
+        "look_python",
     }
     assert all(descriptions.values())
 

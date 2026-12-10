@@ -6,14 +6,16 @@ from harness.memory.store import MemoryStore
 from harness.prompts.load import load_tool_descriptions
 from harness.sandbox.container import Container, ContainerSpec
 from harness.sandbox.interpreter import Interpreter
+from harness.tools.ask.tool import AskState, make_ask_user
 from harness.tools.memory.tool import make_memory_tools
 from harness.tools.plan.tool import PlanState
-from harness.tools.registry import build_tools
+from harness.tools.propose.tool import ProposalState, make_propose
+from harness.tools.registry import build_look_tools, build_tools
 from harness.tools.search.tool import SearchBudget, make_web_search
 
 
 def tools(
-    folder: Path, *, search: bool = False, memory: bool = False
+    folder: Path, *, search: bool = False, memory: bool = False, ask: bool = False
 ) -> dict[str, BaseTool]:
     container = Container(ContainerSpec("image", folder))
     web_search = make_web_search(lambda query: [], SearchBudget()) if search else None
@@ -29,6 +31,18 @@ def tools(
         load_tool_descriptions(),
         web_search,
         notes,
+        {"ask_user": make_ask_user(AskState())} if ask else None,
+    )
+    return {tool.name: tool for tool in built}
+
+
+def look_tools(folder: Path) -> dict[str, BaseTool]:
+    container = Container(ContainerSpec("image", folder))
+    built = build_look_tools(
+        container,
+        Interpreter(container),
+        load_tool_descriptions(),
+        {"propose": make_propose(ProposalState())},
     )
     return {tool.name: tool for tool in built}
 
@@ -72,10 +86,24 @@ def test_web_search_takes_a_list_of_strings(tmp_path: Path) -> None:
 def test_declarations_carry_the_toml_descriptions(tmp_path: Path) -> None:
     descriptions = load_tool_descriptions()
 
-    for name, tool in tools(tmp_path, search=True, memory=True).items():
+    built = tools(tmp_path, search=True, memory=True, ask=True)
+    look = look_tools(tmp_path)
+    look["look_bash"] = look.pop("bash")
+    look["look_python"] = look.pop("python")
+
+    for name, tool in [*built.items(), *look.items()]:
         declaration = tool._get_declaration()
         assert declaration is not None
         assert declaration.description == descriptions[name]
+
+
+def test_the_look_tools_have_no_plan(tmp_path: Path) -> None:
+    assert list(look_tools(tmp_path)) == ["bash", "python", "propose"]
+
+
+def test_no_look_description_asks_for_a_plan_call(tmp_path: Path) -> None:
+    for tool in look_tools(tmp_path).values():
+        assert "`plan`" not in tool.description
 
 
 def test_code_tools_take_one_string(tmp_path: Path) -> None:
