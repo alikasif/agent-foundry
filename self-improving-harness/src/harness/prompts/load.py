@@ -14,6 +14,10 @@ def load_system_prompt() -> str:
     return _read("system_prompt.md")
 
 
+def load_planner_prompt() -> str:
+    return _read("planner_prompt.md")
+
+
 def load_tool_descriptions() -> dict[str, str]:
     """The description of each tool, by tool name."""
     texts = tomllib.loads(_read("tools.toml"))

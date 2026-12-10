@@ -40,9 +40,9 @@ Run Python code in a persistent interpreter in the sandbox, started in /workspac
 """
 
 propose = """
-Show the user your plan for the goal. Call it once, when you are done looking, then end your turn. `understanding` says what the goal asks. `steps` are what has to be done. `check` is one shell command run from /workspace that exits 0 only when the goal is met; leave it empty if none can be written. `findings` is what you learned that will help whoever does the work; it is cut to 2000 characters.
+Show the user your plan for the goal. Call it once, when you are done looking, then end your turn. `understanding` says what the goal asks. `steps` are what has to be done. `check` is one shell command run from /workspace that exits 0 only when the goal is met; send "" if none can be written. `findings` is what you learned that will help whoever does the work; it is cut to 2000 characters.
 """
 
 ask_user = """
-Only in goal mode, and only when the goal or the check is wrong or impossible: say why in `reason`, then end your turn so the user can answer. `new_check` is a shell command to use as the check instead, if you have a better one; the user decides. No plan is needed.
+Tell the user that the goal or its check is wrong or impossible. Only in goal mode. Say why in `reason`, then end your turn so the user can answer. `new_check` is a shell command to use as the check instead, if you have a better one; the user decides. No plan is needed.
 """

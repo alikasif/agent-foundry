@@ -279,6 +279,17 @@ async def _commit_baseline(container: Container) -> None:
         raise SandboxError(f"the baseline commit failed: {reason}")
 
 
+async def stop_sandbox(container: Container, interpreter: Interpreter) -> None:
+    """End what runs there. Raises if the container would not stop."""
+    # Neither matters if it fails: removing the container ends everything in it.
+    with suppress(Exception):
+        await container.unpause()  # a frozen container takes no signals
+    with suppress(Exception):
+        # It waits for a running call, hence the limit.
+        await asyncio.wait_for(interpreter.close(), _CLOSE_LIMIT_S)
+    await container.stop()
+
+
 async def _release(
     container: Container, interpreter: Interpreter, copy: SessionCopy
 ) -> None:
@@ -287,13 +298,7 @@ async def _release(
     If the container would not stop, this raises and the copy stays: what still
     runs there may yet write to it.
     """
-    # Neither matters if it fails: removing the container ends everything in it.
-    with suppress(Exception):
-        await container.unpause()  # a frozen container takes no signals
-    with suppress(Exception):
-        # It waits for a running call, hence the limit.
-        await asyncio.wait_for(interpreter.close(), _CLOSE_LIMIT_S)
-    await container.stop()
+    await stop_sandbox(container, interpreter)
     # If the changes cannot be found, this raises and the copy stays.
     if not find_changes(copy):
         remove_copy(copy)

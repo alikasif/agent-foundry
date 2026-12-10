@@ -46,6 +46,7 @@ class ContainerSpec:
     memory: str = "2g"
     cpus: str = "2"
     pids: int = 256
+    readonly_workspace: bool = False
 
 
 def _mount(source: Path, target: str, *, readonly: bool = False) -> list[str]:
@@ -73,7 +74,7 @@ def run_args(spec: ContainerSpec, name: str) -> list[str]:
     ]  # fmt: skip
     if not spec.network:
         args += ["--network", "none"]
-    args += _mount(spec.workspace, "/workspace")
+    args += _mount(spec.workspace, "/workspace", readonly=spec.readonly_workspace)
     args += _mount(_GUEST, "/opt/guest", readonly=True)
     return [*args, spec.image, "sleep", "infinity"]
 

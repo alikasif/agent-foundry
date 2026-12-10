@@ -41,6 +41,13 @@ def instruction(agent: Any) -> str:
     return agent.instruction(None)
 
 
+def test_without_a_plan_state_there_is_no_gate() -> None:
+    agent = build_agent(ScriptedLlm(), [], "do {x}", None)
+
+    assert agent.before_tool_callback is None
+    assert instruction(agent) == "do {x}"
+
+
 def test_no_plan_adds_nothing_to_the_instruction() -> None:
     state = PlanState()
     agent = build_agent(ScriptedLlm(), [], "do {x}", state)
