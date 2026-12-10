@@ -33,6 +33,47 @@ typed. The prompt can be at most 15 words long, so that there is room for at lea
 word of answer. The demo shows the same numbers on every run: it loads the saved
 weights in `checkpoints/tiny.pt` and uses a fixed seed.
 
+## Interactive page
+
+```
+uv run tiny serve
+```
+
+This opens a page in your browser, served only on your own machine (`127.0.0.1`, port
+8000, or a free port if that one is taken; `--port N` picks one, `--no-open` skips
+opening the browser). It runs the same trained model, and works offline. Type a prompt
+and press Run.
+
+- **The model, top to bottom** (left). Click a box to see it: tokens, embeddings, then
+  per block the query/key/value rows, attention and feed-forward, then the guess per
+  block, the pick, and generate. Every number comes from the real model.
+- **Click a word in the prompt** (the row of word buttons above the detail panel) to
+  choose which token the guesses and feed-forward views show. The default is the last
+  word.
+- **Switches.** Each block has a switch for each head and one to skip the whole block.
+  A switched-off part adds nothing, and the guesses show what really reached the row.
+  Its attention pattern is still drawn, marked "off: not added".
+- **Temperature and seed** change the random pick, and temperature also reshapes the
+  probabilities of the final guess.
+- **Generate** adds words one at a time and shows the KV cache: 512 bytes per token
+  (the keys and values of both blocks, 32-bit numbers), so the cache grows by 512 bytes
+  with each token.
+- **Start tour** walks the same 8 steps as the terminal demo. It sets the default
+  prompt, turns every switch on and runs. Each step has a caption that is true for any
+  prompt, and a "Try it" button on the attention step that switches off block 2 head 1
+  and runs again. Notes marked "about the Poland prompt" appear only while the prompt
+  is "the capital of poland is" and the switches (and temperature, where a note needs
+  it) are the ones the note was checked with. Edit the prompt, a switch or the
+  temperature and those notes hide again; the tour stays open.
+
+The same limits as the terminal demo apply. The prompt must use only the 28 words the
+model knows and be at most 15 words long. Places 6 to 15 were never used in training, so
+a prompt of 7 or more words is guesswork, and the page says so. The notes about
+block 2 head 1 hold for the Poland prompt only. Italy, for one, does not follow the
+textbook story (attention fetches the country, feed-forward recalls the capital):
+attention has already put `rome` at 79.7% before feed-forward runs (see "What the
+trained model really does").
+
 ## Reading order
 
 Every file is short and has a docstring at the top that says what it is for.

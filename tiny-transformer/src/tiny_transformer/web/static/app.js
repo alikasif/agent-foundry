@@ -7,6 +7,7 @@
  *
  * Blocks and heads are numbered from 1 everywhere, as in the API.
  * To add a view: write one renderer, add it to VIEWS and VIEW_TITLES.
+ * The guided tour lives in tour.js, which reads `state` and hooks into render().
  */
 
 const GENERATE_STEP_MS = 400;
@@ -166,6 +167,7 @@ function render() {
     const again = document.querySelector(`[data-key="${focused}"]`);
     if (again) again.focus();
   }
+  if (typeof tourAfterRender === "function") tourAfterRender(); // tour.js
 }
 
 function selectView(view, block) {
@@ -723,6 +725,7 @@ async function start() {
     return;
   }
   $("prompt").value = state.info.default_prompt;
+  if (typeof initTour === "function") initTour(); // tour.js
   refresh();
 }
 
