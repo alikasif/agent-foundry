@@ -13,7 +13,8 @@ MEMORY = SOURCE / "memory"
 
 # Package -> the other packages it may import. The entry points may import anything.
 ALLOWED = {
-    "chat": {"agent", "trace", "workspace", "metering", "memory"},
+    "chat": {"agent", "trace", "workspace", "metering", "memory", "goal"},
+    "goal": {"agent", "tools", "sandbox"},
     "agent": {"tools", "prompts", "sandbox", "search", "workspace", "memory"},
     "tools": {"sandbox", "search", "memory"},
     "sandbox": set(),
