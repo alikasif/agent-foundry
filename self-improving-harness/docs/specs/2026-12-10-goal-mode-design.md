@@ -8,7 +8,7 @@ Today the agent does one message's worth of work and waits. Goal mode takes a go
 ## Goals / non-goals
 - **Goals:** `/goal <text>` in the chat: the agent looks at the project, proposes a plan and a check, you approve, it works in rounds until the harness sees the check pass or a limit is reached.
 - **Non-goals:** running without a terminal (`sih run`), auto-approval, a model that judges the work, the protected judge (row 22), context management (row 17), subagents, resuming a goal after leaving the chat, setting limits from the command line.
-- **Anti-goals:** a goal reported done without the check passing; the agent changing its own goal or check; spending without a cap; the plan step changing files; today's chat behaving differently.
+- **Anti-goals:** a goal reported done without the check passing; the agent changing its own goal or check; spending without a cap; the plan step changing files; today's chat behaving differently (one accepted exception: the agent's tool list gains `ask_user`, because tools are fixed when the agent is built).
 
 ## Decided by the owner
 - Plan first: nothing is worked on until the plan is approved.
@@ -49,13 +49,15 @@ sih: 2 files changed - /diff, /apply
 - A **second, throwaway sandbox** mounts the same copy **read-only**, so the operating system refuses writes. It has its own agent with its own history: tools `bash`, `python`, `recall`, `web_search` (when available) and `propose`. No plan gate. At most 15 model calls.
 - `propose(understanding, steps, check, findings)`: `check` is one shell command; `findings` is what the agent learned and the worker should not have to rediscover (at most 2,000 characters).
 - If the agent ends without calling `propose`, the goal ends with a line saying so.
+- Its steps go through the same meter and trace as a chat turn, so planning spend counts toward the limit and `/usage`.
 
 ### 2. Approve
-- Shows the plan, the check, the limits and the existing cost estimate for the steps.
+- Shows the plan, the check, the limits and the existing cost estimate. The harness asks for the estimate with the proposal's steps (today it is only triggered by a `plan` call).
 - `y` starts. `n` or Ctrl+C cancels. `check <command>` replaces the check and asks again. Any other text goes back to the planning agent as a comment, and it proposes again.
 - An empty check is not approvable: the user types one or cancels.
 - After approval the harness runs the check once. If it already passes: `the check already passes, so it may not test your goal. start anyway? [y/N]`.
 - The read-only sandbox is removed.
+- The chat's old plan is cleared and replaced by the approved steps, so `/plan`, `plan.md` and what the agent is shown all match what you approved.
 
 ### 3. Rounds
 ```text
@@ -70,7 +72,7 @@ repeat:
 - A **round** is one ordinary chat turn: same sandbox, same history, plan gate, memory notes, 30 model calls, 3 searches. Hitting the 30 calls ends the round, not the goal.
 - Round 1 message: the goal, the approved steps, the findings, the check. Later rounds: the check failed, with its exit code and the last 4,000 characters of its output.
 - The agent updates its steps with `plan` as it does now; each update is shown. That is "adjust and carry on".
-- **The goal and the check are held by the harness.** No tool can change them. The only way is `ask_user(reason, new_check=None)`: it ends the round and you see the reason and any proposed check. `y` continues (with the new check, if one was given), `n` stops, any other text continues with the **old** check and passes your words to the agent. Outside a goal the tool answers that it only works in goal mode.
+- **The goal and the check are held by the harness.** No tool can change them. The only way is `ask_user(reason, new_check=None)`. A tool cannot end a turn, so it only records the question and answers "stop now; the user will be asked". When the turn ends, the harness sees the record, runs no check, and shows you the reason and any proposed check. `y` continues (with the new check, if one was given), `n` stops, any other text continues with the **old** check and passes your words to the agent. Outside a goal the tool answers that it only works in goal mode.
 - The check has a 10 minute timeout. A timeout counts as a failure.
 
 ### 4. Limits
@@ -130,6 +132,15 @@ src/harness/
 1. Command registry (change 1).
 2. Plan mode: read-only look, `propose`, approval.
 3. Run loop: rounds, check, limits, `ask_user`, end report.
+
+## My calls (not discussed; correct any)
+- Planning runs in a second sandbox with the copy read-only.
+- Limits: 5 rounds, $0.25, 15 minutes. Planning agent: 15 model calls.
+- Check: 10 minute timeout; the agent sees the last 4,000 characters of its output.
+- `findings` passed from planner to worker: 2,000 characters.
+- A question if the check already passes before any work.
+- A warning when test files changed.
+- The `ask_user` tool as the only way to change the check.
 
 ## Left to the builder
 - Wording of prompts, tool descriptions and screen lines.
