@@ -9,6 +9,7 @@ from tiny_transformer.web.tour import TOUR, tour_json
 
 POLAND = "the capital of poland is"
 ALL_ON = {"heads_off": [], "blocks_off": []}
+HEAD_OFF = {"heads_off": [[2, 1]], "blocks_off": [], "temperature": 1.0}
 Loaded = tuple[TinyGPT, Tokenizer]
 
 
@@ -18,6 +19,7 @@ def run_with(loaded: Loaded, requires: dict) -> dict:
         prompt=POLAND,
         heads_off=[(block, head) for block, head in requires["heads_off"]],
         blocks_off=list(requires["blocks_off"]),
+        temperature=requires.get("temperature", 1.0),
     )
     return run_prompt(model, tokenizer, options)
 
@@ -85,7 +87,7 @@ def test_tour_json_shape():
     assert attention["action"] == {"heads_off": [[2, 1]], "blocks_off": []}
     assert [note["requires"] for note in attention["notes"]] == [
         ALL_ON,
-        {"heads_off": [[2, 1]], "blocks_off": []},
+        HEAD_OFF,
     ]
     assert steps[0]["notes"] == []
     assert steps[0]["action"] is None
@@ -101,12 +103,18 @@ def test_poland_head_attention_note(loaded: Loaded):
 
 
 def test_poland_head_off_note(loaded: Loaded):
-    requires = {"heads_off": [[2, 1]], "blocks_off": []}
+    requires = HEAD_OFF
     before, after = percentages(note_text("attention", requires))
     real_before = warsaw_in(run_with(loaded, ALL_ON)["final"]["top"])
     real_after = warsaw_in(run_with(loaded, requires)["final"]["top"])
     assert before == pytest.approx(real_before, abs=0.1)
     assert after == pytest.approx(real_after, abs=0.1)
+
+
+def test_notes_read_from_final_guesses_pin_the_temperature():
+    # The final guesses change with temperature, so the note must say which one.
+    head_off = next(note for note in TOUR[3].notes if "falls" in note.text)
+    assert head_off.requires["temperature"] == 1.0
 
 
 def test_poland_feed_forward_note(loaded: Loaded):
@@ -121,7 +129,7 @@ def test_poland_feed_forward_note(loaded: Loaded):
 def test_poland_notes_match_the_model(loaded: Loaded):
     # Every percentage in every note is accounted for by one of the real values.
     all_on = run_with(loaded, ALL_ON)
-    off = run_with(loaded, {"heads_off": [[2, 1]], "blocks_off": []})
+    off = run_with(loaded, HEAD_OFF)
     block_two = all_on["blocks"][1]
     real = [
         warsaw_in(all_on["final"]["top"]),

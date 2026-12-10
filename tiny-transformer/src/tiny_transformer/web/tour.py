@@ -11,13 +11,18 @@ Blocks and heads are numbered from 1 here, as in the API.
 
 from dataclasses import asdict, dataclass
 
-Switch = dict[str, list]
+Switch = dict[str, list | float]
 """Switch settings in the API's shape.
 
-Like `{"heads_off": [[block, head]], "blocks_off": [block]}`.
+Like `{"heads_off": [[block, head]], "blocks_off": [block]}`. A note's `requires` may
+also hold `"temperature"`, when its numbers are read from the final guesses, which
+the temperature changes.
 """
 
-ALL_ON: Switch = {"heads_off": [], "blocks_off": []}
+
+def all_on() -> Switch:
+    """A fresh "nothing switched off" setting, so notes never share one dict."""
+    return {"heads_off": [], "blocks_off": []}
 
 
 @dataclass(frozen=True)
@@ -98,11 +103,11 @@ TOUR = [
         notes=(
             PolandNote(
                 text="Block 2, head 1 puts almost all of its attention on 'poland'.",
-                requires=ALL_ON,
+                requires=all_on(),
             ),
             PolandNote(
                 text="With block 2, head 1 off, warsaw falls from 65.8% to 0.4%.",
-                requires={"heads_off": [[2, 1]], "blocks_off": []},
+                requires={"heads_off": [[2, 1]], "blocks_off": [], "temperature": 1.0},
             ),
         ),
         action={"heads_off": [[2, 1]], "blocks_off": []},
@@ -122,7 +127,7 @@ TOUR = [
         notes=(
             PolandNote(
                 text="warsaw is 3.8% before block 2's feed-forward and 65.8% after it.",
-                requires=ALL_ON,
+                requires=all_on(),
             ),
         ),
     ),
