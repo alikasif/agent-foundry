@@ -125,7 +125,7 @@ def test_the_system_prompt_and_tools_reach_the_model(
         for tool in config.tools or []
         for declaration in getattr(tool, "function_declarations", None) or []
     ]
-    assert names == ["plan", "bash", "python"]
+    assert names == ["plan", "bash", "python", "ask_user"]
 
 
 def test_a_changed_copy_is_kept_and_the_source_is_not_touched(
