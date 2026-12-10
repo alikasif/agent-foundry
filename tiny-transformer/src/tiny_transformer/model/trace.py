@@ -18,15 +18,25 @@ def empty() -> Tensor:
 
 @dataclass
 class BlockTrace:
-    """What one block saw and did. "Guesses" are probabilities for the last token."""
+    """What one block saw and did.
+
+    `guess_after_*` are probabilities for the last token. `guesses_after_*` hold the
+    same for every token, and their last row equals the matching `guess_after_*`.
+    `attention_added` and `feed_forward` are what really reached each row, so they
+    are zeros when the block is skipped.
+    """
 
     query: Tensor = field(default_factory=empty)  # (heads, tokens, head_width)
     key: Tensor = field(default_factory=empty)  # (heads, tokens, head_width)
     value: Tensor = field(default_factory=empty)  # (heads, tokens, head_width)
     attention: Tensor = field(default_factory=empty)  # (heads, tokens, tokens)
+    attention_added: Tensor = field(default_factory=empty)  # (tokens, width)
+    pattern_strengths: Tensor = field(default_factory=empty)  # (tokens, patterns)
     feed_forward: Tensor = field(default_factory=empty)  # (tokens, width)
     guess_after_attention: Tensor = field(default_factory=empty)  # (vocab,)
     guess_after_block: Tensor = field(default_factory=empty)  # (vocab,)
+    guesses_after_attention: Tensor = field(default_factory=empty)  # (tokens, vocab)
+    guesses_after_block: Tensor = field(default_factory=empty)  # (tokens, vocab)
 
 
 @dataclass

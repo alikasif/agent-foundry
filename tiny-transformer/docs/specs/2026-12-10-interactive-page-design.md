@@ -177,8 +177,10 @@ and underlines the unknown words.
 1. **Trace gets three fields** (filled only when tracing):
    - per block, `attention_added` (tokens, width): what attention added to each row;
    - per block, `pattern_strengths` (tokens, patterns): GELU outputs;
-   - guesses for every token, not only the last: `guess_after_attention` and
-     `guess_after_block` become (tokens, vocab). The terminal demo reads the last row.
+   - guesses for every token, not only the last: `guesses_after_attention` and
+     `guesses_after_block` (tokens, vocab) are added as new fields. The last-token
+     `guess_after_attention` and `guess_after_block` are kept, so the terminal demo
+     is unchanged.
 2. **Switches**, a new small type in its own module: which heads are off and which
    blocks are skipped. `forward` takes it as an optional argument; default is all
    on, so training and the terminal demo are unchanged.
