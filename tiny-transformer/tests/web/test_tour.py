@@ -1,0 +1,134 @@
+import re
+
+import pytest
+
+from tiny_transformer.model.gpt import TinyGPT
+from tiny_transformer.model.tokenizer import Tokenizer
+from tiny_transformer.web.runs import RunOptions, run_prompt
+from tiny_transformer.web.tour import TOUR, tour_json
+
+POLAND = "the capital of poland is"
+ALL_ON = {"heads_off": [], "blocks_off": []}
+Loaded = tuple[TinyGPT, Tokenizer]
+
+
+def run_with(loaded: Loaded, requires: dict) -> dict:
+    model, tokenizer = loaded
+    options = RunOptions(
+        prompt=POLAND,
+        heads_off=[(block, head) for block, head in requires["heads_off"]],
+        blocks_off=list(requires["blocks_off"]),
+    )
+    return run_prompt(model, tokenizer, options)
+
+
+def warsaw_in(top: list[dict]) -> float:
+    """Warsaw's share in a top list, in percent."""
+    for entry in top:
+        if entry["word"] == "warsaw":
+            return 100 * entry["probability"]
+    pytest.fail("warsaw is not among the top words, so its share cannot be read")
+
+
+def percentages(text: str) -> list[float]:
+    return [float(number) for number in re.findall(r"(\d+(?:\.\d+)?)%", text)]
+
+
+def note_text(step_id: str, requires: dict) -> str:
+    step = next(step for step in TOUR if step.id == step_id)
+    return next(note.text for note in step.notes if note.requires == requires)
+
+
+def test_tour_order():
+    assert [step.view for step in TOUR] == [
+        "tokens",
+        "embeddings",
+        "qkv",
+        "attention",
+        "feed_forward",
+        "guesses",
+        "pick",
+        "generate",
+    ]
+
+
+def test_tour_blocks_and_notes():
+    blocks = {step.view: step.block for step in TOUR}
+    assert blocks == {
+        "tokens": None,
+        "embeddings": None,
+        "qkv": 1,
+        "attention": 2,
+        "feed_forward": 2,
+        "guesses": None,
+        "pick": None,
+        "generate": None,
+    }
+    counts = {step.view: len(step.notes) for step in TOUR}
+    assert counts["attention"] == 2
+    assert counts["feed_forward"] == 1
+    assert sum(counts.values()) == 3
+
+
+def test_tour_captions_are_prompt_free():
+    for step in TOUR:
+        assert step.title and step.caption
+        text = f"{step.title} {step.caption}".lower()
+        assert "poland" not in text
+        assert "warsaw" not in text
+
+
+def test_tour_json_shape():
+    steps = tour_json()
+    assert len(steps) == 8
+    attention = next(step for step in steps if step["view"] == "attention")
+    assert attention["action"] == {"heads_off": [[2, 1]], "blocks_off": []}
+    assert [note["requires"] for note in attention["notes"]] == [
+        ALL_ON,
+        {"heads_off": [[2, 1]], "blocks_off": []},
+    ]
+    assert steps[0]["notes"] == []
+    assert steps[0]["action"] is None
+
+
+def test_poland_head_attention_note(loaded: Loaded):
+    text = note_text("attention", ALL_ON)
+    assert "block 2, head 1" in text.lower()
+    assert "'poland'" in text
+    result = run_with(loaded, ALL_ON)
+    last_row = result["blocks"][1]["attention"][0][-1]  # block 2, head 1, last token
+    assert last_row[result["words"].index("poland")] > 0.95
+
+
+def test_poland_head_off_note(loaded: Loaded):
+    requires = {"heads_off": [[2, 1]], "blocks_off": []}
+    before, after = percentages(note_text("attention", requires))
+    real_before = warsaw_in(run_with(loaded, ALL_ON)["final"]["top"])
+    real_after = warsaw_in(run_with(loaded, requires)["final"]["top"])
+    assert before == pytest.approx(real_before, abs=0.1)
+    assert after == pytest.approx(real_after, abs=0.1)
+
+
+def test_poland_feed_forward_note(loaded: Loaded):
+    before, after = percentages(note_text("feed_forward", ALL_ON))
+    block_two = run_with(loaded, ALL_ON)["blocks"][1]
+    real_before = warsaw_in(block_two["guesses_after_attention"][-1])
+    real_after = warsaw_in(block_two["guesses_after_block"][-1])
+    assert before == pytest.approx(real_before, abs=0.1)
+    assert after == pytest.approx(real_after, abs=0.1)
+
+
+def test_poland_notes_match_the_model(loaded: Loaded):
+    # Every percentage in every note is accounted for by one of the real values.
+    all_on = run_with(loaded, ALL_ON)
+    off = run_with(loaded, {"heads_off": [[2, 1]], "blocks_off": []})
+    block_two = all_on["blocks"][1]
+    real = [
+        warsaw_in(all_on["final"]["top"]),
+        warsaw_in(off["final"]["top"]),
+        warsaw_in(block_two["guesses_after_attention"][-1]),
+    ]
+    for step in TOUR:
+        for note in step.notes:
+            for number in percentages(note.text):
+                assert any(number == pytest.approx(value, abs=0.1) for value in real)

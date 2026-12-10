@@ -1,11 +1,14 @@
 import os
+import socket
 import subprocess
 import sys
+import webbrowser
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
-from tiny_transformer.cli import main
+from tiny_transformer.cli import main, pick_port
 
 PROJECT = Path(__file__).parents[1]
 LONG_PROMPT = " ".join(["the"] * 16)
@@ -73,3 +76,74 @@ def test_quitting_at_a_pause_is_quiet(
     assert "STEP 2/8" not in captured.out
     assert "Traceback" not in captured.err
     assert captured.err == ""
+
+
+class FakeTimer:
+    """Stands in for threading.Timer: records the call and never fires."""
+
+    started: ClassVar[list[tuple]] = []
+
+    def __init__(self, delay, function, args):
+        self.call = (delay, function, args)
+
+    def start(self) -> None:
+        FakeTimer.started.append(self.call)
+
+
+@pytest.fixture
+def served(monkeypatch: pytest.MonkeyPatch) -> dict:
+    """Replace uvicorn and the browser timer; return what `tiny serve` passed on."""
+    calls: dict = {}
+    FakeTimer.started = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: calls.update(kwargs))
+    monkeypatch.setattr("threading.Timer", FakeTimer)
+    return calls
+
+
+def test_serve_calls_uvicorn(served: dict):
+    main(["serve", "--no-open"])
+    assert served["host"] == "127.0.0.1"
+    assert isinstance(served["port"], int)
+
+
+def test_serve_opens_the_browser_unless_told_not_to(served: dict):
+    main(["serve", "--no-open"])
+    assert FakeTimer.started == []
+    main(["serve"])
+    assert len(FakeTimer.started) == 1
+    delay, function, args = FakeTimer.started[0]
+    assert delay == 1.0
+    assert function is webbrowser.open
+    assert args == [f"http://127.0.0.1:{served['port']}"]
+
+
+def test_serve_missing_checkpoint_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    missing = tmp_path / "nothing.pt"
+    with pytest.raises(SystemExit) as stopped:
+        main(["serve", "--no-open", "--checkpoint", str(missing)])
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    assert "tiny train" in error
+    assert "Traceback" not in error
+
+
+def test_pick_port_keeps_a_free_port():
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    free = taken.getsockname()[1]
+    taken.close()
+    assert pick_port(free) == free
+
+
+def test_pick_port_falls_back_when_busy():
+    busy = socket.socket()
+    busy.bind(("127.0.0.1", 0))
+    try:
+        port = busy.getsockname()[1]
+        chosen = pick_port(port)
+        assert chosen != port
+        assert chosen > 0
+    finally:
+        busy.close()
