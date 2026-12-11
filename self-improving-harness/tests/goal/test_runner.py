@@ -5,6 +5,7 @@ import pytest
 from harness.goal.limits.elapsed.limit import TimeLimit
 from harness.goal.limits.rounds.limit import RoundLimit
 from harness.goal.limits.spend.limit import SpendLimit
+from harness.goal.messages import failed_message
 from harness.goal.model import (
     Approve,
     Cancel,
@@ -189,3 +190,9 @@ def test_any_check_and_limit_plug_in_without_touching_the_runner() -> None:
     done, stopped = run(passing=2), run(passing=0)
     assert done.status is Status.DONE and done.progress.rounds == 1
     assert stopped.status is Status.LIMIT and stopped.progress.rounds == 7
+
+
+def test_the_agent_is_told_that_the_check_timed_out() -> None:
+    message = failed_message("make test", CheckResult(False, "", timed_out=True))
+    assert "`make test` timed out after 600 s" in message
+    assert "exit code" not in message

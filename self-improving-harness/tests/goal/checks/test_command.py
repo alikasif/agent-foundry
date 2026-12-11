@@ -58,4 +58,4 @@ def test_the_agent_gets_the_end_of_a_long_output() -> None:
 def test_a_timeout_says_why() -> None:
     found = asyncio.run(build_check("x").run(Runs(TIMED_OUT)))
 
-    assert "Timed out" in found.output
+    assert found.timed_out and "Timed out" in found.output

@@ -8,7 +8,7 @@ from harness.chat.commands.registry import ChatContext
 from harness.chat.render import render_step
 from harness.chat.turn import say_changed, show_steps
 from harness.goal.checks.tampering import changed_tests
-from harness.goal.model import Outcome, Progress, Status, Turn
+from harness.goal.model import CHECK_TIMEOUT_S, Outcome, Progress, Status, Turn
 from harness.metering.usage import format_cost, format_duration
 
 
@@ -48,6 +48,8 @@ class GoalScreen:
             case "check":
                 code = data["exit_code"]
                 why = "no exit code" if code is None else f"exit {code}"
+                if data["timed_out"]:
+                    why = f"timed out after {CHECK_TIMEOUT_S} s"
                 verdict = "passed" if data["passed"] else f"failed ({why})"
                 context.say(f"check {verdict}: {data['command']}")
 

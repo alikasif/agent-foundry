@@ -130,6 +130,7 @@ class GoalRunner:
                 "command": check.description,
                 "passed": result.passed,
                 "exit_code": result.exit_code,
+                "timed_out": result.timed_out,
             },
         )
         return result

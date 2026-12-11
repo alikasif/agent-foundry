@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+CHECK_TIMEOUT_S = 600
+
 
 @dataclass(frozen=True)
 class Proposal:
@@ -45,6 +47,7 @@ class CheckResult:
     passed: bool
     output: str
     exit_code: int | None = None
+    timed_out: bool = False
 
 
 @dataclass
