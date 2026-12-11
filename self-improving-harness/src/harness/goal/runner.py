@@ -88,7 +88,7 @@ class GoalRunner:
     async def _work(self, goal: str, proposal: Proposal) -> Outcome:
         """Work in rounds until the check passes or a limit is reached."""
         check = self._make_check(proposal.check)
-        before = await self._run_check(check)
+        before = await self._run_check(check, before=True)
         if before.passed and not self._approver.start_anyway():
             return self._end(Status.CANCELLED, "the check already passes")
         self._worker.adopt(proposal)
@@ -145,7 +145,7 @@ class GoalRunner:
             },
         )
 
-    async def _run_check(self, check: Check) -> CheckResult:
+    async def _run_check(self, check: Check, before: bool = False) -> CheckResult:
         result = await self._timed(check.run(self._worker))
         self._reporter.event(
             "check",
@@ -154,6 +154,7 @@ class GoalRunner:
                 "passed": result.passed,
                 "exit_code": result.exit_code,
                 "timed_out": result.timed_out,
+                "before": before,  # the run before any work
             },
         )
         return result

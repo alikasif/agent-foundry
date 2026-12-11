@@ -12,6 +12,19 @@ from harness.goal.model import CHECK_TIMEOUT_S, Outcome, Progress, Status, Turn
 from harness.metering.usage import format_cost, format_duration
 
 
+def _check_line(check: dict) -> str:
+    if check["passed"]:
+        before = check["before"]
+        return "the check already passes, before any work" if before else "check passed"
+    code = check["exit_code"]
+    why = "no exit code" if code is None else f"exit {code}"
+    if check["timed_out"]:
+        why = f"timed out after {CHECK_TIMEOUT_S} s"
+    if check["before"]:
+        return f"the check fails now, before any work ({why}) - as expected"
+    return f"check failed ({why}): {check['command']}"
+
+
 class GoalScreen:
     """Shows a goal: the turns of its agents, its events, and how it ended."""
 
@@ -49,12 +62,7 @@ class GoalScreen:
             case "round":
                 context.say(f"round {data['number']}")
             case "check":
-                code = data["exit_code"]
-                why = "no exit code" if code is None else f"exit {code}"
-                if data["timed_out"]:
-                    why = f"timed out after {CHECK_TIMEOUT_S} s"
-                verdict = "passed" if data["passed"] else f"failed ({why})"
-                context.say(f"check {verdict}: {data['command']}")
+                context.say(_check_line(data))
 
     def finish(self, outcome: Outcome) -> None:
         context, progress = self._context, outcome.progress

@@ -238,3 +238,9 @@ def test_a_comment_that_yields_no_proposal_keeps_the_plan() -> None:
     )
     assert outcome.status is Status.DONE and worker.adopted == PROPOSAL
     assert ("no_new_proposal", {"reason": "boom"}) in events
+
+
+def test_only_the_run_before_any_work_is_marked() -> None:
+    events = Events()
+    run_goal(reporter=events)
+    assert [data["before"] for kind, data in events if kind == "check"] == [True, False]

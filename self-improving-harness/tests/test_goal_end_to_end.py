@@ -70,7 +70,7 @@ def test_a_goal_is_planned_approved_and_reached(image: str, tmp_path: Path) -> N
     )
 
     screen = out.getvalue()
-    assert "check failed (exit 1)" in screen, screen  # run before any work
+    assert "the check fails now, before any work (exit 1)" in screen, screen
     assert "goal done: 1 round," in screen, screen
     (fixed,) = sessions.glob("*/work/calc.py")  # kept: nothing was applied
     assert fixed.read_bytes() == FIXED
