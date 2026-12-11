@@ -140,3 +140,24 @@ def test_the_plan_comes_with_an_estimate(source: Path, folder: Path) -> None:
     )
 
     assert "estimate:" in script.seen[1]  # on screen at the approve question
+
+
+def test_an_unexpected_error_fails_the_goal_and_the_chat_goes_on(
+    source: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(FakeChat, "adopt_plan", fail)
+    sessions = FakeSessions(source, folder)
+
+    out, _ = chat_with(
+        sessions,
+        "/goal x",
+        "y",
+        "hello",
+        extra_commands=[goal_command(FakeLook(), True)],
+    )
+
+    assert "goal failed: OSError: disk full" in out
+    assert sessions.opened[0].sent == ["hello"]

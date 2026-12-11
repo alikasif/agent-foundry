@@ -38,6 +38,9 @@ def goal_command(
             outcome = context.wait(runner.run(goal))
         except KeyboardInterrupt:
             outcome = Outcome(Status.CANCELLED, "interrupted", Progress())
+        except Exception as error:  # noqa: BLE001 - the chat must go on
+            detail = f"{type(error).__name__}: {error}"
+            outcome = Outcome(Status.FAILED, detail, Progress())
         screen.finish(outcome)
 
     return Command(
