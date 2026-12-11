@@ -22,7 +22,12 @@ class Terminal:
     def __init__(self, *typed: str | None) -> None:
         self.typed = list(typed)
         self.log: list[str] = []
-        self.approver = TerminalApprover(self.ask, self.log.append)
+        self.boxes: list[tuple[str, str]] = []
+        self.approver = TerminalApprover(self.ask, self.log.append, self.show)
+
+    def show(self, title: str, text: str) -> None:
+        self.boxes.append((title, text))
+        self.log.append(f"[box] {title}")
 
     def ask(self, prompt: str) -> str | None:
         self.log.append(prompt)
@@ -54,13 +59,14 @@ def test_what_the_user_types_at_the_plan(
     assert terminal.typed == []
 
 
-def test_the_check_and_limits_are_shown_before_the_question() -> None:
+def test_the_limits_are_shown_before_the_question() -> None:
     terminal = Terminal("y")
 
     terminal.approver.review("goal", PROPOSAL, ["5 rounds", "15 minutes"])
 
     said = terminal.said_before_asking()
-    assert "check: pytest -q" in said
+    assert "exit code 0 means done" in said
+    assert "pytest -q" not in said  # the proposal's box has it
     assert "limits: 5 rounds, 15 minutes" in said
     assert (
         'approve? y = start, n = cancel, "check <command>" = other check, '
@@ -96,6 +102,17 @@ def test_answers_to_a_question(typed: list[str | None], answer: Answer) -> None:
     question = Question("the check needs a network", "pytest -q tests/unit")
 
     assert terminal.approver.answer(question) == answer
+    assert [text for _, text in terminal.boxes] == [
+        "the check needs a network",
+        "pytest -q tests/unit",
+    ]
     said = terminal.said_before_asking()
-    assert "the check needs a network" in said
-    assert "pytest -q tests/unit" in said
+    assert "needs a network" not in said and "tests/unit" not in said
+
+
+def test_a_new_check_is_shown_in_a_box() -> None:
+    terminal = Terminal("check make test")
+
+    terminal.approver.review("goal", PROPOSAL, [])
+
+    assert terminal.boxes == [("new check", "make test")]

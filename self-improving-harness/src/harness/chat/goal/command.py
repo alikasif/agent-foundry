@@ -2,10 +2,12 @@
 
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+from functools import partial
 
 from harness.agent.planning import LookSession
 from harness.chat.commands.registry import ChatContext, Command
 from harness.chat.goal.screen import GoalScreen
+from harness.chat.render import render_box
 from harness.goal.approval.terminal.approver import TerminalApprover
 from harness.goal.checks.registry import build_check
 from harness.goal.limits.registry import build_limits
@@ -29,7 +31,9 @@ def goal_command(
         runner = GoalRunner(
             planner=SandboxPlanner(lambda: open_look(session.copy), screen.watch),
             worker=SessionWorker(session, screen.watch),
-            approver=TerminalApprover(context.prompt, context.say),
+            approver=TerminalApprover(
+                context.prompt, context.say, partial(render_box, context.console)
+            ),
             reporter=screen,
             limits=build_limits(price_known),
             make_check=build_check,

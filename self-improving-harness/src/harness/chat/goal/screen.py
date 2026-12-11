@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 
 from harness.agent.session import Step
 from harness.chat.commands.registry import ChatContext
-from harness.chat.render import render_step
+from harness.chat.render import render_proposal
 from harness.chat.turn import say_changed, show_steps
 from harness.goal.checks.tampering import changed_tests
 from harness.goal.model import CHECK_TIMEOUT_S, Outcome, Progress, Status, Turn
@@ -22,7 +22,7 @@ def _check_line(check: dict) -> str:
         why = f"timed out after {CHECK_TIMEOUT_S} s"
     if check["before"]:
         return f"the check fails now, before any work ({why}) - as expected"
-    return f"check failed ({why}): {check['command']}"
+    return f"check failed ({why})"
 
 
 class GoalScreen:
@@ -50,10 +50,8 @@ class GoalScreen:
             case "planning":
                 context.say("looking at the project (read-only)...")
             case "proposal":
-                shown = {key: data[key] for key in ("understanding", "steps")}
-                plan = Step("tool_call", "plan", shown)
-                render_step(context.console, plan)
-                context.meter.estimate(plan)
+                render_proposal(context.console, data)
+                context.meter.estimate(Step("tool_call", "plan", data))
             case "no_new_proposal":
                 reason = " ".join(data["reason"].split())
                 context.say(f"nothing new was proposed: {reason} - the plan stays")

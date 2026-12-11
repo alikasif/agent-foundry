@@ -20,17 +20,18 @@ _NO = ("n", "no")
 
 class TerminalApprover:
     def __init__(
-        self, ask: Callable[[str], str | None], say: Callable[[str], None]
+        self,
+        ask: Callable[[str], str | None],
+        say: Callable[[str], None],
+        show: Callable[[str, str], None],
     ) -> None:
         self._ask = ask  # None: Ctrl+C or end of input
-        self._say = say
+        self._say = say  # one line of our own
+        self._show = show  # a titled box, for text the model or the user wrote
 
     def review(self, goal: str, proposal: Proposal, limits: Sequence[str]) -> Decision:
         if proposal.check.strip():
-            self._say(
-                f"check: {proposal.check}   "
-                "(the harness runs it; exit code 0 means done)"
-            )
+            self._say("the harness runs the check; exit code 0 means done")
         else:
             self._say("no check yet: set one to start")
         self._say(f"limits: {', '.join(limits)}")
@@ -48,6 +49,7 @@ class TerminalApprover:
             if word.lower() != "check":
                 return Revise(typed)
             if command:
+                self._show("new check", command.strip())
                 return NewCheck(command.strip())
 
     def start_anyway(self) -> bool:
@@ -58,9 +60,9 @@ class TerminalApprover:
         return (self._ask("> ") or "").strip().lower() in _YES
 
     def answer(self, question: Question) -> Answer:
-        self._say(f"the agent asks: {question.reason}")
+        self._show("the agent asks", question.reason)
         if question.new_check:
-            self._say(f"new check, used if you say y: {question.new_check}")
+            self._show("new check, used if you say y", question.new_check)
         self._say("go on? y = yes, n = stop, or say what to do (keeps the old check)")
         typed = self._read()
         if typed is None or typed.lower() in _NO:

@@ -105,7 +105,7 @@ class GoalRunner:
                 answer = self._approver.answer(question)
                 self._record_answer(question, answer)
                 if isinstance(answer, Cancel):
-                    return self._end(Status.STOPPED, question.reason)
+                    return self._end(Status.STOPPED, "you said no to the agent")
                 if answer.accept_check and question.new_check:
                     check = self._make_check(question.new_check)
                 message = resumed_message(check.description, answer)
@@ -128,6 +128,7 @@ class GoalRunner:
                     "understanding": proposal.understanding,
                     "steps": list(proposal.steps),
                     "check": proposal.check,
+                    "findings": proposal.findings,
                 },
             )
         return planned

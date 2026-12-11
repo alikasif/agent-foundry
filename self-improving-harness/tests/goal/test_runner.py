@@ -124,7 +124,7 @@ def test_saying_no_to_a_question_stops() -> None:
     worker = FakeWorker(rounds=[Round(0.0, question=Question("the goal is wrong"))])
     outcome = run_goal(worker=worker, approver=FakeApprover(answers=[Cancel()]))
     assert outcome.status is Status.STOPPED
-    assert outcome.detail == "the goal is wrong"
+    assert outcome.detail == "you said no to the agent"  # not the agent's words
 
 
 def test_a_dead_sandbox_is_a_failed_goal() -> None:

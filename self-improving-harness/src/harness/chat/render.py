@@ -55,6 +55,19 @@ def say(console: Console, message: str) -> None:
     console.print(Text(MARK + visible(message), style=_SAID), soft_wrap=True)
 
 
+def render_box(console: Console, title: str, text: str) -> None:
+    """Text the model wrote, outside a step."""
+    _panel(console, text, title)
+
+
+def render_proposal(console: Console, proposal: dict) -> None:
+    """Everything the user is asked to approve."""
+    lines = [_plan(proposal), "", f"check: {proposal['check']}"]
+    if proposal["findings"]:
+        lines += ["", "findings for the agent:", proposal["findings"]]
+    _panel(console, "\n".join(lines), "proposal", "cyan")
+
+
 def render_step(console: Console, step: Step) -> None:
     data = step.data
     if step.kind == "text":
@@ -67,6 +80,9 @@ def render_step(console: Console, step: Step) -> None:
         _call(console, step.name, data)
     elif step.name == "web_search":
         _search_result(console, data)
+    elif step.name == "propose":  # the proposal is shown whole; a refusal is news
+        if "error" in data:
+            _panel(console, data["error"], "propose refused", "red")
     elif step.name == "plan":  # the call has shown it; only a refusal is news
         if "error" in data:
             _panel(console, data["error"], "plan refused", "red")
@@ -82,6 +98,8 @@ def _call(console: Console, name: str, args: dict) -> None:
         return
     if name == "web_search":
         say(console, _searching(args))
+        return
+    if name == "propose":
         return
     key, language = _LANGUAGES.get(name, ("", ""))
     if key in args:

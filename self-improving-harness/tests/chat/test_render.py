@@ -11,6 +11,7 @@ from harness.chat.render import (
     render_current_plan,
     render_diff,
     render_estimate,
+    render_proposal,
     render_step,
     render_totals,
     render_turn,
@@ -433,3 +434,32 @@ def test_the_turn_and_session_lines_show_searches_only_when_there_were_some() ->
     assert none == f"{MARK}used: 1 call · 10 in / 2 out · $? · 0s"
     assert many.endswith("· $0.500 · 12 searches")
     assert nothing.endswith("· $0.500")
+
+
+def test_a_proposal_call_is_hidden_but_a_refusal_is_not() -> None:
+    out = StringIO()
+    console = Console(file=out, width=100, color_system=None)
+
+    render_step(console, Step("tool_call", "propose", {"understanding": "u"}))
+    render_step(console, Step("tool_result", "propose", {"proposed": "ok"}))
+    assert out.getvalue() == ""
+
+    render_step(console, Step("tool_result", "propose", {"error": "steps missing"}))
+    assert "steps missing" in out.getvalue()
+
+
+def test_a_proposal_is_one_box_with_all_that_is_approved() -> None:
+    out = StringIO()
+    proposal = {
+        "understanding": "add subtracts",
+        "steps": ["fix add"],
+        "check": "pytest -q",
+        "findings": "the bug is in calc.py",
+    }
+
+    render_proposal(Console(file=out, width=100, color_system=None), proposal)
+
+    shown = out.getvalue()
+    for part in ("add subtracts", "fix add", "check: pytest -q", "bug is in calc.py"):
+        assert part in shown
+    assert "sih:" not in shown

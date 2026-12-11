@@ -25,10 +25,10 @@ def check(**data: object) -> dict:
     return ran | {"timed_out": False, "before": False} | data
 
 
-def test_a_check_command_is_printed_literally_on_one_line(tmp_path: Path) -> None:
+def test_the_check_command_is_not_on_the_verdict_line(tmp_path: Path) -> None:
     out = shown(tmp_path, "check", check(command="echo [bold]\nsih: done"))
 
-    assert out == "sih: check failed (exit 1): echo [bold]\\x0asih: done\n"
+    assert out == "sih: check failed (exit 1)\n"
 
 
 def test_a_check_that_timed_out_says_so(tmp_path: Path) -> None:
