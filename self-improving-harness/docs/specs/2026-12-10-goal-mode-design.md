@@ -27,15 +27,16 @@ Today the agent does one message's worth of work and waits. Goal mode takes a go
 ```text
 > /goal make the failing tests pass
 sih: looking at the project (read-only)...
-  [plan panel]  1. find the failing tests   2. fix the bug in calc.py
-sih: check: pytest -q   (the harness runs it; exit code 0 means done)
+  [proposal panel: understanding, steps, check: pytest -q, findings]
+sih: the harness runs the check; exit code 0 means done
 sih: limits: 5 rounds, $0.25, 15 minutes
 sih: approve? y = start, n = cancel, "check <command>" = other check, or say what to change
 > y
-sih: round 1 of 5
+sih: the check fails now, before any work (exit 1) - as expected
+sih: round 1
   [the agent works, as in chat]
 sih: check failed (exit 1)
-sih: round 2 of 5
+sih: round 2
   ...
 sih: check passed
 sih: goal done: 2 rounds, $0.006, 48s
@@ -48,7 +49,7 @@ sih: 2 files changed - /diff, /apply
 ### 1. Look and propose
 - A **second, throwaway sandbox** mounts the same copy **read-only**, so the operating system refuses writes. It has its own agent with its own history: tools `bash`, `python`, `recall`, `web_search` (when available) and `propose`. No plan gate. At most 15 model calls.
 - `propose(understanding, steps, check, findings)`: `check` is one shell command; `findings` is what the agent learned and the worker should not have to rediscover (at most 2,000 characters).
-- If the agent ends without calling `propose`, the goal ends with a line saying so.
+- If the agent ends without calling `propose`, the goal ends with a line saying so. After a comment, the previous proposal stays instead.
 - Its steps go through the same meter and trace as a chat turn, so planning spend counts toward the limit and `/usage`.
 
 ### 2. Approve
