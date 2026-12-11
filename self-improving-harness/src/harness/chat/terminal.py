@@ -9,7 +9,7 @@ import logging
 import signal
 import time
 from collections.abc import Callable, Coroutine, Sequence
-from contextlib import AbstractAsyncContextManager, aclosing
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from rich.console import Console
@@ -21,10 +21,10 @@ from harness.chat.commands.registry import (
     _on_sigint,
     builtin_commands,
 )
-from harness.chat.memory_lines import MemoryLines
 from harness.chat.meter import Meter
 from harness.chat.notes import NoteCommands
-from harness.chat.render import MARK, render_step, say
+from harness.chat.render import MARK, say
+from harness.chat.turn import say_changed, show_steps
 from harness.memory.store import MemoryStore
 from harness.metering.estimate import History
 from harness.metering.pricing import Price
@@ -89,7 +89,7 @@ def run_chat(
                 runner.close()
 
 
-def _cancellable(runner: asyncio.Runner, work: Coroutine[Any, Any, None]) -> None:
+def _cancellable[T](runner: asyncio.Runner, work: Coroutine[Any, Any, T]) -> T:
     """Run ``work``; Ctrl+C cancels it and raises ``KeyboardInterrupt`` here.
 
     Only the first press cancels. Later ones are ignored, so that what ``work``
@@ -107,7 +107,7 @@ def _cancellable(runner: asyncio.Runner, work: Coroutine[Any, Any, None]) -> Non
 
     with _on_sigint(cancel):
         try:
-            loop.run_until_complete(task)
+            return loop.run_until_complete(task)
         except asyncio.CancelledError:
             raise KeyboardInterrupt from None
         finally:
@@ -136,7 +136,6 @@ class _Chat:
     ) -> None:
         self.notes = notes
         self._commands = commands
-        self._memory_lines = MemoryLines(console)
         self._runner = runner
         self._make_session = make_session
         self.console = console
@@ -191,6 +190,17 @@ class _Chat:
             return False
         return answer.strip().lower() in ("y", "yes")
 
+    def prompt(self, text: str) -> str | None:
+        # While ``wait`` runs, Ctrl+C would not stop a blocking read by itself.
+        with _on_sigint(signal.default_int_handler):
+            try:
+                return self._read_line(text)
+            except (EOFError, KeyboardInterrupt):
+                return None
+
+    def wait[T](self, work: Coroutine[Any, Any, T]) -> T:
+        return _cancellable(self._runner, work)
+
     def changes(self) -> list[Change] | None:
         """What changed in the copy, or None if that cannot be told."""
         try:
@@ -242,12 +252,11 @@ class _Chat:
 
     def _turn(self, session: ChatSession, message: str) -> None:
         self.meter.start()
-        self._memory_lines.reset()  # a call left by an interrupted turn
         ended = "done"
         started = time.monotonic()
         try:
             self.trace.write("user", data={"text": message})
-            _cancellable(self._runner, self._show(session, message))
+            self.wait(show_steps(self, session.send(message)))
         except KeyboardInterrupt:
             ended = "interrupted"
             self.say("interrupted")
@@ -264,13 +273,4 @@ class _Chat:
             self.say(f"the turn failed: {name}: {_one_line(error)}")
         self.meter.report(time.monotonic() - started, ended)
         if changes := self.changes():
-            self.say(f"{len(changes)} files changed - /diff, /apply")
-
-    async def _show(self, session: ChatSession, message: str) -> None:
-        async with aclosing(session.send(message)) as steps:
-            async for step in steps:
-                self.trace.write(step.kind, step.name, step.data)
-                self.meter.note(step)
-                if not self._memory_lines.show(step):
-                    render_step(self.console, step)
-                self.meter.estimate(step)
+            say_changed(self, changes)

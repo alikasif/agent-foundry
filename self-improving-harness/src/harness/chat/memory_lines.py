@@ -38,10 +38,6 @@ class MemoryLines:
         self._console = console
         self._calls: defaultdict[str, deque[dict]] = defaultdict(deque)
 
-    def reset(self) -> None:
-        """Forget the calls that never got a result (a turn was interrupted)."""
-        self._calls.clear()
-
     def show(self, step: Step) -> bool:
         """Print what ``step`` says about memory; False if it is not about it."""
         if step.kind == "memory":

@@ -4,10 +4,12 @@ import json
 from io import StringIO
 from pathlib import Path
 
+import pytest
 from rich.console import Console
 
 from harness.agent.session import Step
-from harness.chat.meter import Meter
+from harness.chat.meter import Meter, TurnReport
+from harness.metering.pricing import Price
 from harness.trace.writer import TraceWriter
 
 
@@ -125,3 +127,26 @@ def test_a_malformed_search_result_counts_nothing(tmp_path: Path) -> None:
     meter.report(1.0)
 
     assert turn_records(path)[0]["searches"] == 0
+
+
+@pytest.mark.parametrize(
+    ("message", "status"),
+    [
+        (None, "done"),
+        ("LlmCallsLimitExceededError: 30", "limit"),
+        ("ValueError: odd", "failed"),
+    ],
+)
+def test_report_returns_the_cost_and_how_the_turn_went(
+    tmp_path: Path, message: str | None, status: str
+) -> None:
+    console = Console(file=StringIO())
+    trace = TraceWriter(tmp_path / "trace.jsonl", [])
+    meter = Meter(console, trace, Price(prompt=1.0, completion=2.0, cache_read=0), None)
+
+    meter.start()
+    meter.note(Step("usage", "", {"prompt": 10, "output": 2, "cached": 0}))
+    if message:
+        meter.note(Step("error", "", {"message": message}))
+
+    assert meter.report(1.0) == TurnReport(14.0, status)

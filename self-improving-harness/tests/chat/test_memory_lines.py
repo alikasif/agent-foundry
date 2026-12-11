@@ -132,18 +132,6 @@ def test_a_failed_recall_is_a_failure_line() -> None:
     assert out == f"{MARK}memory failed: memory is not available right now\n"
 
 
-def test_a_call_left_by_an_interrupted_turn_is_not_paired_later() -> None:
-    out = StringIO()
-    lines = MemoryLines(Console(file=out, width=300, color_system=None))
-
-    lines.show(Step("tool_call", "remember", {"note": "left over"}))
-    lines.reset()
-    lines.show(Step("tool_call", "remember", {"note": "new"}))
-    lines.show(Step("tool_result", "remember", {"id": 1, "text": "new"}))
-
-    assert out.getvalue() == f"{MARK}remembered #1 (project): new\n"
-
-
 def test_other_steps_are_not_taken() -> None:
     lines = MemoryLines(Console(file=StringIO()))
 

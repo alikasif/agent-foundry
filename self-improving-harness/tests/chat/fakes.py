@@ -14,6 +14,7 @@ from harness.chat.terminal import run_chat
 from harness.memory.store import MemoryStore
 from harness.metering.estimate import History
 from harness.metering.pricing import Price
+from harness.sandbox.container import ExecResult
 from harness.trace.writer import TraceWriter
 from harness.workspace.changes import find_changes
 from harness.workspace.snapshot import SessionCopy, create_copy, remove_copy
@@ -31,6 +32,7 @@ class FakeChat:
         self._turn = turn
         self.pause_failed = False
         self.plan_text = ""
+        self.exits: list[int] = []  # of the commands run, in order
 
     async def send(self, message: str) -> AsyncGenerator[Step]:
         self.sent.append(message)
@@ -39,6 +41,18 @@ class FakeChat:
         if self._turn is not None:
             await self._turn(self, message)
         yield Step("text", "", {"text": f"reply to {message}"})
+
+    def adopt_plan(self, understanding: str, steps: list[str]) -> None:
+        self.plan_text = understanding
+
+    def start_asking(self) -> None:
+        pass
+
+    def take_question(self) -> None:
+        return None
+
+    async def run_command(self, command: str, timeout_s: float) -> ExecResult:
+        return ExecResult("", exit_code=self.exits.pop(0))
 
 
 class FakeSessions:
@@ -52,8 +66,10 @@ class FakeSessions:
         on_close: Callable[[], Awaitable[None]] | None = None,
         steps: list[Step] | None = None,
         plan_text: str = "",
+        exits: Sequence[int] = (),
     ) -> None:
         self.plan_text = plan_text
+        self.exits = exits
         self.source = source
         self.folder = folder
         self.turn = turn
@@ -68,6 +84,7 @@ class FakeSessions:
         self.loops.add(asyncio.get_running_loop())
         chat = FakeChat(create_copy(self.source, self.folder), self.turn, self.steps)
         chat.plan_text = self.plan_text
+        chat.exits = list(self.exits)
         self.opened.append(chat)
         try:
             yield chat

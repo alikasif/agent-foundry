@@ -30,6 +30,7 @@ class Calls:
         self.chat_price: Price | None = None
         self.chat_history: History | None = None
         self.chat_memory: tuple = (None, None)
+        self.chat_commands: list[str] = []
 
 
 @pytest.fixture
@@ -63,8 +64,10 @@ def calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calls:
         history=None,
         memory=None,
         project=None,
+        extra_commands=(),
     ) -> None:
         found.done.append("run_chat")
+        found.chat_commands = [command.name for command in extra_commands]
         found.chat_memory = (memory, project)
         found.chat_price = price
         found.chat_history = history
@@ -376,3 +379,9 @@ def test_a_memory_that_cannot_be_opened_is_one_line_and_the_chat_goes_on(
     ]
     assert len(said) == 1
     assert "without memory" in said[0]
+
+
+def test_the_chat_gets_the_goal_command(calls: Calls, folder: Path) -> None:
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert calls.chat_commands == ["/goal"]

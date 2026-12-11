@@ -1,7 +1,7 @@
 """What a chat command is, what it may use, and how a line finds it."""
 
 import signal
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Coroutine, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -30,6 +30,14 @@ class ChatContext(Protocol):
 
     def ask(self, question: str) -> bool:
         """A [y/N] question."""
+        ...
+
+    def prompt(self, text: str) -> str | None:
+        """A line from the user, also while ``wait`` runs. None: Ctrl+C or EOF."""
+        ...
+
+    def wait[T](self, work: Coroutine[Any, Any, T]) -> T:
+        """Run ``work`` as a turn: Ctrl+C cancels it, raising KeyboardInterrupt."""
         ...
 
     def changes(self) -> list[Change] | None:
