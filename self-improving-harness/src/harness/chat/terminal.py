@@ -8,43 +8,32 @@ import asyncio
 import logging
 import signal
 import time
-from collections.abc import Callable, Coroutine, Generator
-from contextlib import AbstractAsyncContextManager, aclosing, contextmanager
-from dataclasses import asdict
+from collections.abc import Callable, Coroutine, Sequence
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from rich.console import Console
 
 from harness.agent.session import ChatSession, SandboxError
-from harness.chat.memory_lines import MemoryLines
+from harness.chat.commands.registry import (
+    Command,
+    CommandRegistry,
+    _on_sigint,
+    builtin_commands,
+)
 from harness.chat.meter import Meter
 from harness.chat.notes import NoteCommands
-from harness.chat.render import (
-    MARK,
-    render_applied,
-    render_changes,
-    render_current_plan,
-    render_diff,
-    render_step,
-    say,
-)
+from harness.chat.render import MARK, say
+from harness.chat.turn import say_changed, show_steps
 from harness.memory.store import MemoryStore
 from harness.metering.estimate import History
 from harness.metering.pricing import Price
 from harness.trace.writer import TraceWriter
-from harness.workspace.apply import apply_changes
-from harness.workspace.changes import Change, diff_text, find_changes, walk
+from harness.workspace.changes import Change, find_changes, walk
 from harness.workspace.source import WorkspaceError, long_path
 
-_HELP = (
-    "/help   this list",
-    "/diff   show what changed in the copy",
-    "/apply  write the changes into your folder",
-    "/reset  start over with a new copy of your folder",
-    "/usage  what this chat has used so far",
-    "/plan   the plan the agent keeps across messages",
-    "/memory the notes kept across chats; /memory <words> searches them",
-    "/forget N  delete note N, as /memory shows it",
+# The end of /help: what the chat loop does itself.
+_LAST_HELP = (
     "/exit   leave",
     "Ctrl+C stops the running turn; at the prompt it leaves.",
 )
@@ -63,19 +52,32 @@ def run_chat(
     history: History | None = None,
     memory: MemoryStore | None = None,
     project: str | None = None,
+    extra_commands: Sequence[Command] = (),
 ) -> None:
     """Chat until the user leaves. The session is closed on every way out.
 
     ``memory`` and ``project`` (its key) are for ``/memory`` and ``/forget``.
+    ``extra_commands`` are added to the built-in ones.
 
     Raises what ``make_session`` raises when a session cannot be opened, and
     ``KeyboardInterrupt`` if Ctrl+C stopped the first one from opening.
     """
     for name in _NOISY:
         logging.getLogger(name).setLevel(logging.CRITICAL + 1)
+    commands = CommandRegistry([*builtin_commands(), *extra_commands])
     runner = asyncio.Runner()
     notes = NoteCommands(console, memory, project)
-    chat = _Chat(runner, make_session, console, trace, read_line, price, history, notes)
+    chat = _Chat(
+        runner,
+        make_session,
+        console,
+        trace,
+        read_line,
+        price,
+        history,
+        notes,
+        commands,
+    )
     try:
         chat.run()
     finally:
@@ -87,16 +89,7 @@ def run_chat(
                 runner.close()
 
 
-@contextmanager
-def _on_sigint(handler: Any) -> Generator[None]:
-    previous = signal.signal(signal.SIGINT, handler)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGINT, previous)
-
-
-def _cancellable(runner: asyncio.Runner, work: Coroutine[Any, Any, None]) -> None:
+def _cancellable[T](runner: asyncio.Runner, work: Coroutine[Any, Any, T]) -> T:
     """Run ``work``; Ctrl+C cancels it and raises ``KeyboardInterrupt`` here.
 
     Only the first press cancels. Later ones are ignored, so that what ``work``
@@ -114,7 +107,7 @@ def _cancellable(runner: asyncio.Runner, work: Coroutine[Any, Any, None]) -> Non
 
     with _on_sigint(cancel):
         try:
-            loop.run_until_complete(task)
+            return loop.run_until_complete(task)
         except asyncio.CancelledError:
             raise KeyboardInterrupt from None
         finally:
@@ -127,6 +120,8 @@ def _one_line(error: BaseException) -> str:
 
 
 class _Chat:
+    """The chat loop; it is the ``ChatContext`` of its commands."""
+
     def __init__(
         self,
         runner: asyncio.Runner,
@@ -137,15 +132,16 @@ class _Chat:
         price: Price | None,
         history: History | None,
         notes: NoteCommands,
+        commands: CommandRegistry,
     ) -> None:
-        self._notes = notes
-        self._memory_lines = MemoryLines(console)
+        self.notes = notes
+        self._commands = commands
         self._runner = runner
         self._make_session = make_session
-        self._console = console
-        self._trace = trace
+        self.console = console
+        self.trace = trace
         self._read_line = read_line
-        self._meter = Meter(console, trace, price, history)
+        self.meter = Meter(console, trace, price, history)
         self._context: AbstractAsyncContextManager[ChatSession] | None = None
         self._session: ChatSession | None = None
 
@@ -161,9 +157,9 @@ class _Chat:
             try:
                 self._handle(line)
             except KeyboardInterrupt:
-                self._say("interrupted")
-        if self._session is not None and (changes := self._changes(self._session)):
-            self._say(f"{len(changes)} files were not applied")
+                self.say("interrupted")
+        if self._session is not None and (changes := self.changes()):
+            self.say(f"{len(changes)} files were not applied")
 
     def close(self) -> None:
         """Close the session, if one is open, and say where its copy was left."""
@@ -175,16 +171,54 @@ class _Chat:
             try:
                 self._runner.run(context.__aexit__(None, None, None))
             except Exception as error:  # noqa: BLE001 - one line, never a traceback
-                self._say(f"the session did not close cleanly: {_one_line(error)}")
+                self.say(f"the session did not close cleanly: {_one_line(error)}")
         if session.copy.root.exists():
-            self._say(f"your copy is kept at {session.copy.root}")
+            self.say(f"your copy is kept at {session.copy.root}")
 
-    def _say(self, message: str) -> None:
-        say(self._console, message)
+    @property
+    def session(self) -> ChatSession:
+        assert self._session is not None  # commands run only while one is open
+        return self._session
+
+    def say(self, message: str) -> None:
+        say(self.console, message)
+
+    def ask(self, question: str) -> bool:
+        try:
+            answer = self._read_line(f"{MARK}{question} [y/N] ")
+        except (EOFError, KeyboardInterrupt):
+            return False
+        return answer.strip().lower() in ("y", "yes")
+
+    def prompt(self, text: str) -> str | None:
+        # While ``wait`` runs, Ctrl+C would not stop a blocking read by itself.
+        with _on_sigint(signal.default_int_handler):
+            try:
+                return self._read_line(text)
+            except (EOFError, KeyboardInterrupt):
+                return None
+
+    def wait[T](self, work: Coroutine[Any, Any, T]) -> T:
+        return _cancellable(self._runner, work)
+
+    def changes(self) -> list[Change] | None:
+        """What changed in the copy, or None if that cannot be told."""
+        try:
+            return find_changes(self.session.copy)
+        except (WorkspaceError, OSError) as error:
+            self.say(f"the changes cannot be found: {_one_line(error)}")
+            return None
+
+    def restart(self) -> None:
+        self.close()
+        self._open()
+
+    def help_lines(self) -> list[str]:
+        return [*self._commands.help_lines(), *_LAST_HELP]
 
     def _open(self) -> None:
         context = self._make_session()
-        self._meter.new_chat()
+        self.meter.new_chat()
 
         async def enter() -> None:
             # Kept here, inside the task: a Ctrl+C cannot come between the two.
@@ -197,145 +231,46 @@ class _Chat:
 
     def _greet(self, session: ChatSession) -> None:
         for name in session.copy.skipped:
-            self._say(f"not copied: {name}")
+            self.say(f"not copied: {name}")
         try:
             files, _ = walk(long_path(session.copy.base))
         except WorkspaceError as error:
-            self._say(_one_line(error))
+            self.say(_one_line(error))
         else:
             if not files:
-                self._say("warning: the copy holds no files")
-        self._say("ready - /help lists the commands")
+                self.say("warning: the copy holds no files")
+        self.say("ready - /help lists the commands")
 
     def _handle(self, line: str) -> None:
         session = self._session
         if not line or session is None:
             return
-        if line == "/help":
-            for text in _HELP:
-                self._say(text)
-        elif line == "/diff":
-            self._diff(session)
-        elif line == "/apply":
-            self._apply(session)
-        elif line == "/usage":
-            self._meter.show_totals()
-        elif line == "/plan":
-            render_current_plan(self._console, session.plan_text)
-        elif line == "/reset":
-            self._reset(session)
-        elif line == "/memory" or line.startswith("/memory "):
-            self._notes.memory(line[len("/memory") :].strip())
-        elif line == "/forget" or line.startswith("/forget "):
-            self._notes.forget(line[len("/forget") :].strip())
-        elif line.startswith("/"):
-            self._say(f"unknown command: {line} - /help lists the commands")
-        else:
+        if not line.startswith("/"):
             self._turn(session, line)
+        elif not self._commands.dispatch(self, line):
+            self.say(f"unknown command: {line} - /help lists the commands")
 
     def _turn(self, session: ChatSession, message: str) -> None:
-        self._meter.start()
-        self._memory_lines.reset()  # a call left by an interrupted turn
+        self.meter.start()
         ended = "done"
         started = time.monotonic()
         try:
-            self._trace.write("user", data={"text": message})
-            _cancellable(self._runner, self._show(session, message))
+            self.trace.write("user", data={"text": message})
+            self.wait(show_steps(self, session.send(message)))
         except KeyboardInterrupt:
             ended = "interrupted"
-            self._say("interrupted")
-            self._trace.write("interrupted")
+            self.say("interrupted")
+            self.trace.write("interrupted")
         except SandboxError as error:  # a cancelled turn that could not freeze it
             ended = "interrupted"
-            self._say(
+            self.say(
                 f"interrupted, but the sandbox was not paused: {_one_line(error)}"
                 " - /reset starts a clean one"
             )
         except Exception as error:  # noqa: BLE001 - the chat must go on
             ended = "failed"
             name = type(error).__name__
-            self._say(f"the turn failed: {name}: {_one_line(error)}")
-        self._meter.report(time.monotonic() - started, ended)
-        if changes := self._changes(session):
-            self._say(f"{len(changes)} files changed - /diff, /apply")
-
-    async def _show(self, session: ChatSession, message: str) -> None:
-        async with aclosing(session.send(message)) as steps:
-            async for step in steps:
-                self._trace.write(step.kind, step.name, step.data)
-                self._meter.note(step)
-                if not self._memory_lines.show(step):
-                    render_step(self._console, step)
-                self._meter.estimate(step)
-
-    def _changes(self, session: ChatSession) -> list[Change] | None:
-        """What changed in the copy, or None if that cannot be told."""
-        try:
-            return find_changes(session.copy)
-        except (WorkspaceError, OSError) as error:
-            self._say(f"the changes cannot be found: {_one_line(error)}")
-            return None
-
-    def _ask(self, question: str) -> bool:
-        try:
-            answer = self._read_line(f"{MARK}{question} [y/N] ")
-        except (EOFError, KeyboardInterrupt):
-            return False
-        return answer.strip().lower() in ("y", "yes")
-
-    def _diff(self, session: ChatSession) -> None:
-        changes = self._changes(session)
-        if changes:
-            render_diff(self._console, diff_text(session.copy, changes))
-        elif changes is not None:
-            self._say("no changes")
-
-    def _apply(self, session: ChatSession) -> None:
-        if session.pause_failed:
-            self._say(
-                "cannot apply: the sandbox could not be paused, so code still running"
-                " there could change a file after you saw it - /reset starts a clean one"
-            )
-            return
-        # Found once: what is listed here is exactly what is applied.
-        changes = self._changes(session)
-        if not changes:
-            if changes is not None:
-                self._say("no changes")
-            return
-        copy = session.copy
-        self._say(f"changes for {copy.source}:")
-        render_changes(self._console, changes)
-        # A diff that shows the content starts with its "---" line.
-        unshown = [
-            change.path
-            for change in changes
-            if not diff_text(copy, [change]).startswith("--- ")
-        ]
-        if unshown:
-            names = ", ".join(unshown)
-            self._say(f"would be applied without having been shown: {names}")
-        if not self._ask(f"apply these {len(changes)} changes?"):
-            self._say("not applied")
-            return
-        try:
-            with _on_sigint(signal.SIG_IGN):  # not to be stopped halfway
-                result = apply_changes(copy, changes)
-        except (WorkspaceError, OSError) as error:
-            self._say(f"could not apply: {_one_line(error)}")
-            return
-        render_applied(self._console, result)
-        self._trace.write("apply", data=asdict(result))
-
-    def _reset(self, session: ChatSession) -> None:
-        changes = self._changes(session)
-        if changes is None or changes:
-            count = "some" if changes is None else str(len(changes))
-            self._say(
-                f"{count} files are not applied; a new session will not have them"
-            )
-            if not self._ask("reset anyway?"):
-                self._say("not reset")
-                return
-        self.close()
-        self._open()
+            self.say(f"the turn failed: {name}: {_one_line(error)}")
+        self.meter.report(time.monotonic() - started, ended)
+        if changes := self.changes():
+            say_changed(self, changes)

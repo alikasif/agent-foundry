@@ -64,6 +64,7 @@ as `$?`. Usage and estimates are also written to the trace.
 | Command | Does |
 |---|---|
 | `/help` | list the commands |
+| `/goal <text>` | work until a check passes: see [Goal mode](#goal-mode) |
 | `/diff` | show what changed in the copy |
 | `/apply` | list the changes, ask, and write them into your folder |
 | `/usage` | what this chat has used so far: turns, calls, tokens, dollars |
@@ -76,6 +77,38 @@ as `$?`. Usage and estimates are also written to the trace.
 
 Ctrl+C was verified during a running turn and during shutdown. It was **not** verified
 at the typing prompt (there it should leave the chat).
+
+## Goal mode
+`/goal make the failing tests pass` keeps the agent working until a check passes.
+
+First it looks at your project, in a sandbox that cannot change it, and proposes steps and
+a **check**: one shell command, where exit code 0 means done. Nothing is changed until you
+say yes:
+
+| You type | Does |
+|---|---|
+| `y` | start |
+| `n` or Ctrl+C | cancel |
+| `check <command>` | use this check instead, and ask again |
+| anything else | a comment: it proposes again |
+
+Then it works in rounds, and after each round `sih` runs the check. The check may run for
+10 minutes; a timeout counts as a failure. If the check already passes before any work, you
+are asked whether to start anyway.
+
+The agent cannot change the goal or the check. If it thinks one is wrong, it asks you:
+`y` goes on (with its new check, if it offered one), `n` stops, anything else goes on with
+the old check and passes your words to the agent.
+
+**Limits:** 5 rounds, $0.25 (planning included), 15 minutes (waiting for you is not
+counted). They are checked between rounds, so a goal can go over by one round. If the
+price is unknown, the spend limit is not enforced. Ctrl+C ends the whole goal. However it
+ends, the changes stay in the copy until you `/apply`.
+
+**A weak check passes bad work.** "Done" only means the command exited with 0, and the
+agent can get there by weakening a test or a setting the check reads. Read the check
+before you say `y`, and the diff before `/apply`. `sih` names the changed files that look
+like tests (in `tests/` or `test/`, `test_*`, `*_test.*`, `conftest.py`).
 
 ## Web search
 With `TAVILY_API_KEY` in the project's `.env`, the agent gets a `web_search` tool, to
@@ -176,6 +209,7 @@ project's.
 What it does:
 - A Docker container per chat. Only the copy (and the runner script, read-only) is
   mounted. No API key and no host environment inside.
+- `/goal` starts a second container for planning, with the copy read-only.
 - Non-root, all capabilities dropped, `no-new-privileges`.
 - 2 GB memory, 2 CPUs, 256 processes.
 - 120 s per code call; a `python` call over it restarts the interpreter and loses its

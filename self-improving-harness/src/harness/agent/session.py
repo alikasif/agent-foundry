@@ -25,12 +25,14 @@ from harness.sandbox.channel import finish
 from harness.sandbox.container import (
     Container,
     ContainerSpec,
+    ExecResult,
     SandboxError,
     ensure_image,
 )
 from harness.sandbox.interpreter import Interpreter
 from harness.sandbox.shell import run_bash
 from harness.search.model import SearchFn
+from harness.tools.ask.tool import Asked, AskState, make_ask_user
 from harness.tools.memory.tool import make_memory_tools
 from harness.tools.plan.tool import PlanState
 from harness.tools.registry import build_tools
@@ -117,6 +119,7 @@ class ChatSession:
         search_budget: SearchBudget | None = None,
         memory: MemoryStore | None = None,
         project: str | None = None,
+        ask_state: AskState | None = None,
     ) -> None:
         if memory is not None and not project:
             raise ValueError("memory needs the key of the project")
@@ -131,6 +134,7 @@ class ChatSession:
         self._session_id = uuid.uuid4().hex
         self._plan_state = plan_state
         self._search_budget = search_budget
+        self._ask_state = ask_state or AskState()
         self._run_config = RunConfig(max_llm_calls=max_llm_calls)
         self._container = container
         self._copy = copy
@@ -153,6 +157,27 @@ class ChatSession:
     def pause_failed(self) -> bool:
         """Whether the sandbox ever failed to freeze: code may still run there."""
         return self._pause_failed
+
+    def adopt_plan(self, understanding: str, steps: list[str]) -> None:
+        """Replace the plan with one the user approved."""
+        self._plan_state.record(understanding, steps, 0)
+        self._plan_state.save()
+
+    def start_asking(self) -> None:
+        """Let the agent use ``ask_user``, until ``take_question``."""
+        self._ask_state.start()
+
+    def take_question(self) -> Asked | None:
+        return self._ask_state.take()
+
+    async def run_command(self, command: str, timeout_s: float) -> ExecResult:
+        """Run a command in the sandbox, between turns."""
+        assert self._container is not None
+        try:
+            await self._unpause()
+            return await run_bash(self._container, command, timeout_s=timeout_s)
+        finally:
+            await finish(self._pause())
 
     async def send(self, message: str) -> AsyncGenerator[Step]:
         """Run one turn. A failure is an ``error`` step, and the chat goes on.
@@ -254,6 +279,17 @@ async def _commit_baseline(container: Container) -> None:
         raise SandboxError(f"the baseline commit failed: {reason}")
 
 
+async def stop_sandbox(container: Container, interpreter: Interpreter) -> None:
+    """End what runs there. Raises if the container would not stop."""
+    # Neither matters if it fails: removing the container ends everything in it.
+    with suppress(Exception):
+        await container.unpause()  # a frozen container takes no signals
+    with suppress(Exception):
+        # It waits for a running call, hence the limit.
+        await asyncio.wait_for(interpreter.close(), _CLOSE_LIMIT_S)
+    await container.stop()
+
+
 async def _release(
     container: Container, interpreter: Interpreter, copy: SessionCopy
 ) -> None:
@@ -262,13 +298,7 @@ async def _release(
     If the container would not stop, this raises and the copy stays: what still
     runs there may yet write to it.
     """
-    # Neither matters if it fails: removing the container ends everything in it.
-    with suppress(Exception):
-        await container.unpause()  # a frozen container takes no signals
-    with suppress(Exception):
-        # It waits for a running call, hence the limit.
-        await asyncio.wait_for(interpreter.close(), _CLOSE_LIMIT_S)
-    await container.stop()
+    await stop_sandbox(container, interpreter)
     # If the changes cannot be found, this raises and the copy stays.
     if not find_changes(copy):
         remove_copy(copy)
@@ -333,8 +363,15 @@ async def open_session(
         descriptions = load_tool_descriptions()
         budget = SearchBudget()
         web_search = _web_search(search, network, budget)
+        ask_state = AskState()
         tools = build_tools(
-            container, interpreter, plan_state, descriptions, web_search, memory_tools
+            container,
+            interpreter,
+            plan_state,
+            descriptions,
+            web_search,
+            memory_tools,
+            extra={"ask_user": make_ask_user(ask_state)},
         )
         agent = build_agent(llm, tools, load_system_prompt(), plan_state)
         chat = ChatSession(
@@ -345,6 +382,7 @@ async def open_session(
             search_budget=budget,
             memory=memory,
             project=project,
+            ask_state=ask_state,
         )
         yield chat
     finally:

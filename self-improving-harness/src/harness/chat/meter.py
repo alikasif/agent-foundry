@@ -1,6 +1,6 @@
 """What the chat counts of the model's use: per turn, and for the whole chat."""
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 
 from rich.console import Console
 
@@ -18,6 +18,12 @@ from harness.metering.usage import Usage
 from harness.trace.writer import TraceWriter
 
 _LIMIT_ERROR = "LlmCallsLimitExceededError"
+
+
+@dataclass(frozen=True)
+class TurnReport:
+    cost: float | None
+    status: str  # "done", "limit", "failed" or "interrupted"
 
 
 class Meter:
@@ -91,7 +97,7 @@ class Meter:
         if self._open is None:
             self._open = open_
 
-    def report(self, seconds: float, ended: str = "done") -> None:
+    def report(self, seconds: float, ended: str = "done") -> TurnReport:
         """Say and trace what the turn used, whatever way it ended.
 
         ``ended`` is "done", "interrupted" or "failed"; a turn that was done but
@@ -118,6 +124,7 @@ class Meter:
         self._total.merge(used)
         self._searched += self._searches
         self._turns += 1
+        return TurnReport(spent, status)
 
     def show_totals(self) -> None:
         """The ``/usage`` lines."""

@@ -11,7 +11,9 @@ from dotenv import load_dotenv
 from rich.console import Console
 
 from harness.agent.model import build_llm, model_settings
+from harness.agent.planning import open_look
 from harness.agent.session import ChatSession, open_session
+from harness.chat.goal.command import goal_command
 from harness.chat.render import say
 from harness.chat.terminal import run_chat
 from harness.memory.keys import project_key
@@ -101,6 +103,19 @@ def main(argv: list[str] | None = None) -> int:
                 redact=_redacted,
             )
 
+        goal = goal_command(
+            lambda copy: open_look(
+                llm,
+                copy,
+                network=not args.no_network,
+                image_dir=image_dir,
+                search=search,
+                memory=memory,
+                project=project,
+            ),
+            price is not None,
+        )
+
         try:
             run_chat(
                 make_session,
@@ -110,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
                 history=history,
                 memory=memory,
                 project=project,
+                extra_commands=[goal],
             )
         finally:
             if memory is not None:

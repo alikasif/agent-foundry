@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from harness.chat import terminal
+from harness.chat.commands import files
+from harness.chat.commands.registry import Command
 from harness.chat.render import MARK
 from harness.sandbox.container import SandboxError
 from harness.workspace.source import WorkspaceError
@@ -87,6 +89,18 @@ def test_help_and_unknown_commands(source: Path, folder: Path) -> None:
         assert command in out
     assert "unknown command: /nope[bold]" in out
     assert sessions.opened[0].sent == []
+
+
+def test_a_new_command_needs_no_change_to_the_chat(source: Path, folder: Path) -> None:
+    ran: list[str] = []
+    extra = Command("/hi", "/hi  says hi", lambda c, _: ran.append("hi"))
+
+    out, _ = chat_with(
+        FakeSessions(source, folder), "/hi", "/help", extra_commands=[extra]
+    )
+
+    assert ran == ["hi"]
+    assert "/hi  says hi" in out
 
 
 def test_what_was_not_copied_is_said_before_the_first_prompt(
@@ -222,7 +236,7 @@ def test_apply_that_fails_is_one_line(
     def fail(*args: object) -> None:
         raise WorkspaceError("the folder is gone\x1b")
 
-    monkeypatch.setattr(terminal, "apply_changes", fail)
+    monkeypatch.setattr(files, "apply_changes", fail)
     sessions = FakeSessions(source, folder, writes("a.txt"))
 
     out, script = chat_with(sessions, "change it", "/apply", "y", "/help")

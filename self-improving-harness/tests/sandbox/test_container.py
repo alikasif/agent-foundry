@@ -21,6 +21,7 @@ from harness.sandbox.container import (
     ensure_image,
     run_args,
 )
+from harness.sandbox.shell import run_bash
 from harness.workspace.snapshot import create_copy, remove_copy
 
 docker = pytest.mark.docker
@@ -86,6 +87,14 @@ def test_run_args_mount_the_workspace_and_guest(workspace: Path) -> None:
     }
     # one argument each, despite the spaces in the path
     assert len([a for a in args if str(workspace) in a]) == 1
+
+
+def test_a_read_only_workspace_is_mounted_read_only(workspace: Path) -> None:
+    args = run_args(ContainerSpec("img:1", workspace, readonly_workspace=True), "n")
+    writable = run_args(ContainerSpec("img:1", workspace), "n")
+
+    assert "readonly" in mounts(args)["/workspace"]
+    assert "readonly" not in mounts(writable)["/workspace"]
 
 
 def test_run_args_mount_nothing_extra_for_a_git_folder(workspace: Path) -> None:
@@ -272,6 +281,25 @@ def test_workspace_writes_reach_the_host(start: Start, workspace: Path) -> None:
     assert inside(sandbox, "sh", "-c", "echo hi > made.txt").returncode == 0
 
     assert (workspace / "made.txt").read_bytes() == b"hi\n"
+
+
+@docker
+def test_writing_to_a_read_only_workspace_fails(image: str, workspace: Path) -> None:
+    (workspace / "a").write_text("1")
+    spec = ContainerSpec(image, workspace, readonly_workspace=True)
+
+    async def scenario() -> tuple[ExecResult, ExecResult]:
+        async with Container(spec) as sandbox:
+            wrote = await run_bash(sandbox, "echo 2 > /workspace/a; touch /workspace/b")
+            read = await run_bash(sandbox, "cat /workspace/a && python -c 'print(1)'")
+            return wrote, read
+
+    wrote, read = asyncio.run(scenario())
+
+    assert wrote.exit_code != 0
+    assert (workspace / "a").read_text() == "1"
+    assert not (workspace / "b").exists()
+    assert read.exit_code == 0
 
 
 @docker

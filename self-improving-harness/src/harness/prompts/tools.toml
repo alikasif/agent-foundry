@@ -30,3 +30,19 @@ Change the text of a note of yours by `id` (as `recall` shows it), when it is wr
 forget = """
 Delete a note by `id` when it is wrong or no longer true. The user sees every deletion. No plan is needed.
 """
+
+look_bash = """
+Run a bash command in the sandbox, to look at the project. Each call is a fresh shell that starts in /workspace: `cd`, variables and exports do not carry over. /workspace is read-only; put scratch files in /tmp. Returns stdout and stderr together as `output`, and the exit code. Long output is cut. A command is stopped after 120 seconds.
+"""
+
+look_python = """
+Run Python code in a persistent interpreter in the sandbox, started in /workspace, to look at the project. /workspace is read-only; put scratch files in /tmp. Variables, imports, functions and the working directory are kept across calls until the interpreter is restarted. The value of a final bare expression is printed. Long output is cut. Replacing a builtin (such as `print` or `open`) lasts only for the call that did it. A call over 120 seconds restarts the interpreter.
+"""
+
+propose = """
+Show the user your plan for the goal. Call it when you are done looking, then end your turn; call it again if the user asks for changes. `understanding` says what the goal asks. `steps` are what has to be done. `check` is one shell command run from /workspace that exits 0 only when the goal is met; send "" if none can be written. `findings` is what you learned that will help whoever does the work; it is cut to 2000 characters.
+"""
+
+ask_user = """
+Tell the user that the goal or its check is wrong or impossible. Only in goal mode. Say why in `reason`, then end your turn so the user can answer. `new_check` is a shell command to use as the check instead, if you have a better one; the user decides. No plan is needed.
+"""
