@@ -196,3 +196,34 @@ def test_the_agent_is_told_that_the_check_timed_out() -> None:
     message = failed_message("make test", CheckResult(False, "", timed_out=True))
     assert "`make test` timed out after 600 s" in message
     assert "exit code" not in message
+
+
+def test_the_events_record_what_was_asked_sent_and_answered() -> None:
+    asked = Round(0.0, question=Question("tests are in make", "make test"))
+    worker, events = FakeWorker(rounds=[asked, Round(0.0)]), Events()
+    planner = FakePlanner(Planned(PROPOSAL, 0.0), Planned(PROPOSAL, 0.0))
+    approver = FakeApprover(
+        decisions=[Revise("smaller"), Approve()],
+        answers=[Resume(accept_check=True)],
+    )
+    run_goal(planner=planner, worker=worker, approver=approver, reporter=events)
+    data = {kind: [d for k, d in events if k == kind] for kind in events.kinds()}
+    assert data["planning"] == [
+        {"goal": "fix the bug"},
+        {"goal": "fix the bug", "comment": "smaller"},
+    ]
+    assert [d["message"] for d in data["round"]] == worker.messages
+    assert data["answer"] == [
+        {"answer": "continue", "new_check_accepted": True, "comment": ""}
+    ]
+
+    events = Events()
+    run_goal(
+        worker=FakeWorker(rounds=[asked]),
+        approver=FakeApprover(answers=[Cancel()]),
+        reporter=events,
+    )
+    assert events[-1] == (
+        "answer",
+        {"answer": "stop", "new_check_accepted": False, "comment": ""},
+    )

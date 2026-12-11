@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from harness.goal.messages import failed_message, first_message, resumed_message
 from harness.goal.model import (
+    Answer,
     Approve,
     Cancel,
     CheckResult,
@@ -14,6 +15,8 @@ from harness.goal.model import (
     Planned,
     Progress,
     Proposal,
+    Question,
+    Resume,
     Revise,
     Status,
 )
@@ -88,13 +91,15 @@ class GoalRunner:
         message = first_message(goal, proposal)
         while not (why := self._limit_reached()):
             self._progress.rounds += 1
-            self._reporter.event("round", {"number": self._progress.rounds})
+            number = self._progress.rounds
+            self._reporter.event("round", {"number": number, "message": message})
             result = await self._timed(self._worker.work(message))
             self._progress.charge(result.cost)
             if result.error:
                 return self._end(Status.FAILED, result.error)
             if question := result.question:
                 answer = self._approver.answer(question)
+                self._record_answer(question, answer)
                 if isinstance(answer, Cancel):
                     return self._end(Status.STOPPED, question.reason)
                 if answer.accept_check and question.new_check:
@@ -108,7 +113,8 @@ class GoalRunner:
         return self._end(Status.LIMIT, why)
 
     async def _propose(self, goal: str, comment: str | None = None) -> Planned:
-        self._reporter.event("planning", {})
+        asked = {} if comment is None else {"comment": comment}
+        self._reporter.event("planning", {"goal": goal} | asked)
         planned = await self._timed(self._planner.propose(goal, comment))
         self._progress.charge(planned.cost)
         if proposal := planned.proposal:
@@ -121,6 +127,19 @@ class GoalRunner:
                 },
             )
         return planned
+
+    def _record_answer(self, question: Question, answer: Answer) -> None:
+        go_on = isinstance(answer, Resume)
+        self._reporter.event(
+            "answer",
+            {
+                "answer": "continue" if go_on else "stop",
+                "new_check_accepted": bool(
+                    go_on and answer.accept_check and question.new_check
+                ),
+                "comment": answer.comment if go_on else "",
+            },
+        )
 
     async def _run_check(self, check: Check) -> CheckResult:
         result = await self._timed(check.run(self._worker))
