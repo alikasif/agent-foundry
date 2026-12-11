@@ -92,8 +92,9 @@ say yes:
 | `check <command>` | use this check instead, and ask again |
 | anything else | a comment: it proposes again |
 
-Then it works in rounds, and after each round `sih` runs the check. If the check already
-passes before any work, you are asked whether to start anyway.
+Then it works in rounds, and after each round `sih` runs the check. The check may run for
+10 minutes; a timeout counts as a failure. If the check already passes before any work, you
+are asked whether to start anyway.
 
 The agent cannot change the goal or the check. If it thinks one is wrong, it asks you:
 `y` goes on (with its new check, if it offered one), `n` stops, anything else goes on with
@@ -106,7 +107,8 @@ ends, the changes stay in the copy until you `/apply`.
 
 **A weak check passes bad work.** "Done" only means the command exited with 0, and the
 agent can get there by weakening a test or a setting the check reads. Read the check
-before you say `y`, and the diff before `/apply`. `sih` names any test files that changed.
+before you say `y`, and the diff before `/apply`. `sih` names the changed files that look
+like tests (in `tests/` or `test/`, `test_*`, `*_test.*`, `conftest.py`).
 
 ## Web search
 With `TAVILY_API_KEY` in the project's `.env`, the agent gets a `web_search` tool, to
@@ -207,6 +209,7 @@ project's.
 What it does:
 - A Docker container per chat. Only the copy (and the runner script, read-only) is
   mounted. No API key and no host environment inside.
+- `/goal` starts a second container for planning, with the copy read-only.
 - Non-root, all capabilities dropped, `no-new-privileges`.
 - 2 GB memory, 2 CPUs, 256 processes.
 - 120 s per code call; a `python` call over it restarts the interpreter and loses its

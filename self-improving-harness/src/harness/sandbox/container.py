@@ -37,7 +37,8 @@ class ContainerSpec:
     """What a session container is made from.
 
     ``workspace`` must be absolute. It is the session's copy (``SessionCopy.work``),
-    never the user's own folder: the code can change anything in it.
+    never the user's own folder: unless ``readonly_workspace``, the code can change
+    anything in it.
     """
 
     image: str
