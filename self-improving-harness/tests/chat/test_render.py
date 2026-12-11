@@ -448,7 +448,7 @@ def test_a_proposal_call_is_hidden_but_a_refusal_is_not() -> None:
     assert "steps missing" in out.getvalue()
 
 
-def test_a_proposal_is_one_box_with_all_that_is_approved() -> None:
+def test_the_proposal_box_leaves_the_check_to_its_own_box() -> None:
     out = StringIO()
     proposal = {
         "understanding": "add subtracts",
@@ -460,6 +460,7 @@ def test_a_proposal_is_one_box_with_all_that_is_approved() -> None:
     render_proposal(Console(file=out, width=100, color_system=None), proposal)
 
     shown = out.getvalue()
-    for part in ("add subtracts", "fix add", "check: pytest -q", "bug is in calc.py"):
+    for part in ("add subtracts", "fix add", "bug is in calc.py"):
         assert part in shown
+    assert "pytest -q" not in shown
     assert "sih:" not in shown

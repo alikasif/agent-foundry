@@ -27,7 +27,8 @@ Today the agent does one message's worth of work and waits. Goal mode takes a go
 ```text
 > /goal make the failing tests pass
 sih: looking at the project (read-only)...
-  [proposal panel: understanding, steps, check: pytest -q, findings]
+  [proposal panel: understanding, steps, findings]
+  [check panel: pytest -q]
 sih: the harness runs the check; exit code 0 means done
 sih: limits: 5 rounds, $0.25, 15 minutes
 sih: approve? y = start, n = cancel, "check <command>" = other check, or say what to change

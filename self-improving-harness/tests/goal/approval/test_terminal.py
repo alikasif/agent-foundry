@@ -59,14 +59,16 @@ def test_what_the_user_types_at_the_plan(
     assert terminal.typed == []
 
 
-def test_the_limits_are_shown_before_the_question() -> None:
+def test_the_check_and_the_limits_are_shown_before_the_question() -> None:
     terminal = Terminal("y")
 
     terminal.approver.review("goal", PROPOSAL, ["5 rounds", "15 minutes"])
 
     said = terminal.said_before_asking()
     assert "exit code 0 means done" in said
-    assert "pytest -q" not in said  # the proposal's box has it
+    assert terminal.boxes == [("check", "pytest -q")]
+    assert "[box] check" in said
+    assert "pytest -q" not in said  # only in its box
     assert "limits: 5 rounds, 15 minutes" in said
     assert (
         'approve? y = start, n = cancel, "check <command>" = other check, '
@@ -77,6 +79,7 @@ def test_the_limits_are_shown_before_the_question() -> None:
     blank.approver.review("goal", replace(PROPOSAL, check=" "), [])
 
     assert "no check" in blank.said_before_asking()
+    assert blank.boxes == []
 
 
 @pytest.mark.parametrize(
@@ -108,11 +111,3 @@ def test_answers_to_a_question(typed: list[str | None], answer: Answer) -> None:
     ]
     said = terminal.said_before_asking()
     assert "needs a network" not in said and "tests/unit" not in said
-
-
-def test_a_new_check_is_shown_in_a_box() -> None:
-    terminal = Terminal("check make test")
-
-    terminal.approver.review("goal", PROPOSAL, [])
-
-    assert terminal.boxes == [("new check", "make test")]

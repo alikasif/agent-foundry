@@ -61,8 +61,8 @@ def render_box(console: Console, title: str, text: str) -> None:
 
 
 def render_proposal(console: Console, proposal: dict) -> None:
-    """Everything the user is asked to approve."""
-    lines = [_plan(proposal), "", f"check: {proposal['check']}"]
+    """The plan the model proposed. The approver shows the check."""
+    lines = [_plan(proposal)]
     if proposal["findings"]:
         lines += ["", "findings for the agent:", proposal["findings"]]
     _panel(console, "\n".join(lines), "proposal", "cyan")

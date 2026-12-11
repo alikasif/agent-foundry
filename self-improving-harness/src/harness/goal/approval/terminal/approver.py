@@ -31,6 +31,8 @@ class TerminalApprover:
 
     def review(self, goal: str, proposal: Proposal, limits: Sequence[str]) -> Decision:
         if proposal.check.strip():
+            # Its own box: text in the plan cannot pass for the check.
+            self._show("check", proposal.check)
             self._say("the harness runs the check; exit code 0 means done")
         else:
             self._say("no check yet: set one to start")
@@ -49,7 +51,6 @@ class TerminalApprover:
             if word.lower() != "check":
                 return Revise(typed)
             if command:
-                self._show("new check", command.strip())
                 return NewCheck(command.strip())
 
     def start_anyway(self) -> bool:

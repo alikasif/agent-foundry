@@ -46,9 +46,10 @@ def test_a_goal_runs_to_done(source: Path, folder: Path) -> None:
         sessions, "/goal make it work", "y", extra_commands=[goal_command(look, True)]
     )
 
-    for said in ("check: pytest -q", "round 1", "check passed", "goal done: 1 round,"):
+    for said in ("─ check ─", "round 1", "check passed", "goal done: 1 round,"):
         assert said in out
-    assert out.count("check: pytest -q") == 1 and "in a.py" in out  # the findings
+    asked = out.split("approve?")[0]
+    assert asked.count("pytest -q") == 1 and "in a.py" in asked  # the findings
     (sent,) = sessions.opened[0].sent
     assert "make it work" in sent
     assert look.closed == look.opened == 1
