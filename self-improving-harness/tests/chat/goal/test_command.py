@@ -149,7 +149,7 @@ def test_an_unexpected_error_fails_the_goal_and_the_chat_goes_on(
         raise OSError("disk full")
 
     monkeypatch.setattr(FakeChat, "adopt_plan", fail)
-    sessions = FakeSessions(source, folder)
+    sessions = FakeSessions(source, folder, exits=[1])
 
     out, _ = chat_with(
         sessions,

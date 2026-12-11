@@ -80,11 +80,11 @@ class GoalRunner:
 
     async def _work(self, goal: str, proposal: Proposal) -> Outcome:
         """Work in rounds until the check passes or a limit is reached."""
-        self._worker.adopt(proposal)
         check = self._make_check(proposal.check)
         before = await self._run_check(check)
         if before.passed and not self._approver.start_anyway():
             return self._end(Status.CANCELLED, "the check already passes")
+        self._worker.adopt(proposal)
         message = first_message(goal, proposal)
         while not (why := self._limit_reached()):
             self._progress.rounds += 1

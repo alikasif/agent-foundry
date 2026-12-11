@@ -84,7 +84,7 @@ def test_a_check_that_already_passes_asks_first() -> None:
     worker = FakeWorker(exits=[0])
     outcome = run_goal(worker=worker, approver=FakeApprover(start=False))
     assert outcome.status is Status.CANCELLED
-    assert worker.messages == []
+    assert (worker.messages, worker.adopted) == ([], None)  # the old plan stays
 
 
 @pytest.mark.parametrize("limit", [RoundLimit(2), SpendLimit(0.02, True)])
