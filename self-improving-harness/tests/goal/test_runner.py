@@ -227,3 +227,14 @@ def test_the_events_record_what_was_asked_sent_and_answered() -> None:
         "answer",
         {"answer": "stop", "new_check_accepted": False, "comment": ""},
     )
+
+
+def test_a_comment_that_yields_no_proposal_keeps_the_plan() -> None:
+    planner = FakePlanner(Planned(PROPOSAL, 0.0), Planned(None, 0.0, "boom"))
+    approver = FakeApprover(decisions=[Revise("smaller"), Approve()])
+    worker, events = FakeWorker(), Events()
+    outcome = run_goal(
+        planner=planner, worker=worker, approver=approver, reporter=events
+    )
+    assert outcome.status is Status.DONE and worker.adopted == PROPOSAL
+    assert ("no_new_proposal", {"reason": "boom"}) in events

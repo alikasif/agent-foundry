@@ -41,6 +41,9 @@ class GoalScreen:
                 plan = Step("tool_call", "plan", shown)
                 render_step(context.console, plan)
                 context.meter.estimate(plan)
+            case "no_new_proposal":
+                reason = " ".join(data["reason"].split())
+                context.say(f"nothing new was proposed: {reason} - the plan stays")
             case "needs_check":
                 context.say('a goal needs a check: type "check <command>"')
             case "round":

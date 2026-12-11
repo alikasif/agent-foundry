@@ -40,7 +40,7 @@ Run Python code in a persistent interpreter in the sandbox, started in /workspac
 """
 
 propose = """
-Show the user your plan for the goal. Call it once, when you are done looking, then end your turn. `understanding` says what the goal asks. `steps` are what has to be done. `check` is one shell command run from /workspace that exits 0 only when the goal is met; send "" if none can be written. `findings` is what you learned that will help whoever does the work; it is cut to 2000 characters.
+Show the user your plan for the goal. Call it when you are done looking, then end your turn; call it again if the user asks for changes. `understanding` says what the goal asks. `steps` are what has to be done. `check` is one shell command run from /workspace that exits 0 only when the goal is met; send "" if none can be written. `findings` is what you learned that will help whoever does the work; it is cut to 2000 characters.
 """
 
 ask_user = """

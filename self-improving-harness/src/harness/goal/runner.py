@@ -61,25 +61,29 @@ class GoalRunner:
     async def _approve(self, goal: str) -> Proposal | Outcome:
         """Go back and forth with the user until they approve a plan, or give up."""
         planned = await self._propose(goal)
-        while proposal := planned.proposal:
+        if not (proposal := planned.proposal):
+            return self._end(Status.FAILED, planned.reason)
+        while True:
             limits = [limit.describe() for limit in self._limits]
             match self._approver.review(goal, proposal, limits):
                 case Cancel():
                     return self._end(Status.CANCELLED, "the plan was not approved")
                 case NewCheck(command):
-                    planned = replace(
-                        planned, proposal=replace(proposal, check=command)
-                    )
+                    proposal = replace(proposal, check=command)
                 case Revise(comment):
                     if why := self._limit_reached():
                         return self._end(Status.LIMIT, why)
-                    planned = await self._propose(goal, comment)
+                    revised = await self._propose(goal, comment)
+                    if revised.proposal:
+                        proposal = revised.proposal
+                    else:
+                        data = {"reason": revised.reason}
+                        self._reporter.event("no_new_proposal", data)
                 case Approve() if not proposal.check.strip():
                     self._reporter.event("needs_check", {})
                 case Approve():
                     self._reporter.event("approved", {"check": proposal.check})
                     return proposal
-        return self._end(Status.FAILED, planned.reason)
 
     async def _work(self, goal: str, proposal: Proposal) -> Outcome:
         """Work in rounds until the check passes or a limit is reached."""
