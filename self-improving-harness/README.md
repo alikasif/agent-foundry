@@ -34,6 +34,7 @@ The first run builds the sandbox image, which takes a while and needs the networ
 | `SIH_REASONING` | `medium` |
 | `SIH_PROVIDER` | `parasail` (set it empty to pin no provider) |
 | `TAVILY_API_KEY` | optional: turns on web search |
+| `SIH_SESSIONS` | `~/.sih/sessions`: where the copies of your folders go |
 
 Only the project's own `.env` is read, never one in your folder. The key stays on the
 host; it is not passed into the container.
@@ -176,7 +177,7 @@ project's.
   memory, with one line saying so.
 
 ## The copy
-- Made at start (and on `/reset`) in `~/.sih/sessions/<id>/`. The agent does not see
+- Made at start (and on `/reset`) in `~/.sih/sessions/<id>/` (or under `SIH_SESSIONS`). The agent does not see
   edits you make during a session.
 - In a git work tree: tracked files and untracked files git does not ignore, with your
   uncommitted edits. Otherwise: every file.
