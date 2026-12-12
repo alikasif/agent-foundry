@@ -42,6 +42,7 @@ def calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calls:
     monkeypatch.setattr(cli, "load_dotenv", found.dotenv.append)
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("SIH_SESSIONS", raising=False)
 
     def ensure_image(image_dir: Path) -> str:
         found.done.append("ensure_image")
@@ -111,6 +112,16 @@ def test_chat_opens_a_session_on_the_folder(
         "sessions_dir": tmp_path / "sessions",
         "search": None,
     }
+
+
+def test_sih_sessions_says_where_the_copies_go(
+    calls: Calls, folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIH_SESSIONS", str(tmp_path / "elsewhere"))
+
+    assert cli.main(["chat", str(folder)]) == 0
+
+    assert calls.session["sessions_dir"] == tmp_path / "elsewhere"
 
 
 def test_a_tavily_key_gives_the_session_a_search_function(

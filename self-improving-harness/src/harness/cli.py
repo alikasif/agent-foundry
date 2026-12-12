@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
                 folder,
                 network=not args.no_network,
                 image_dir=image_dir,
-                sessions_dir=SESSIONS,
+                sessions_dir=Path(os.environ.get("SIH_SESSIONS") or SESSIONS),
                 search=search,
                 memory=memory,
                 project=project,
