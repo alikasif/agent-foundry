@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 
 class ToolError(Exception):
@@ -18,3 +19,9 @@ def file_errors(path: str) -> Iterator[None]:
     except OSError as error:
         reason = error.strerror or str(error)
         raise ToolError(f"{path}: {reason}") from error
+
+
+def refuse_folder(target: Path, path: str) -> None:
+    """Raise a ToolError if `target` is a folder (Windows says "Permission denied")."""
+    if target.is_dir():
+        raise ToolError(f"{path}: is a folder, not a file")

@@ -92,5 +92,19 @@ def test_edit_that_cannot_be_encoded_leaves_the_file_unchanged(tmp_path: Path):
     assert (tmp_path / "f.txt").read_bytes() == b"abc"
 
 
+def test_edit_a_folder_is_a_tool_error(tmp_path: Path):
+    (tmp_path / "docs").mkdir()
+
+    with pytest.raises(ToolError, match="docs: is a folder"):
+        edit(tmp_path, "docs", "a", "b")
+
+
 def test_replace_once_returns_the_new_text():
     assert replace_once("a-b-c", "b", "X") == "a-X-c"
+
+
+def test_replace_once_refuses_overlapping_matches():
+    text = "}\n}\n}\n"
+
+    with pytest.raises(ToolError, match="2 matches"):
+        replace_once(text, "}\n}\n", "X")

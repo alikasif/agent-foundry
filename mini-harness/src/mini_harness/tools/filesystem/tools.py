@@ -1,6 +1,6 @@
 from langchain_core.tools import BaseTool, tool
 
-from mini_harness.tools.errors import ToolError, file_errors
+from mini_harness.tools.errors import file_errors, refuse_folder
 from mini_harness.workspace.paths import Workspace
 
 
@@ -10,8 +10,7 @@ def filesystem_tools(workspace: Workspace) -> list[BaseTool]:
         """Read a text file. The path is relative to the workspace."""
         with file_errors(path):
             target = workspace.resolve(path)
-            if target.is_dir():
-                raise ToolError(f"{path}: is a folder, use list_files")
+            refuse_folder(target, path)
             return target.read_text(encoding="utf-8")
 
     @tool
@@ -27,6 +26,7 @@ def filesystem_tools(workspace: Workspace) -> list[BaseTool]:
             # while the old file is still intact.
             data = text.encode("utf-8")
             target = workspace.resolve(path)
+            refuse_folder(target, path)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         return f"Wrote {len(text.splitlines())} lines to {path}"
