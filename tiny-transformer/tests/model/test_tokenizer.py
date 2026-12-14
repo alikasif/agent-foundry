@@ -45,3 +45,18 @@ def test_too_long_prompt():
         tokenizer.encode(" ".join(["the"] * 16), limit=15)
     assert "15" in str(error.value)
     assert len(tokenizer.encode(" ".join(["the"] * 15), limit=15)) == 15
+
+
+def test_unknown_words_listed():
+    tokenizer = make_tokenizer()
+    with pytest.raises(PromptError) as error:
+        tokenizer.encode("the capital of mars is")
+    assert error.value.unknown == ["mars"]
+
+
+def test_other_prompt_errors_have_no_unknown():
+    tokenizer = make_tokenizer()
+    with pytest.raises(PromptError) as error:
+        tokenizer.encode("")
+    assert error.value.unknown == []
+    assert PromptError("plain").unknown == []

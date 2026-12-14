@@ -25,6 +25,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional
 
+from tiny_transformer.model.switches import Switches
 from tiny_transformer.model.trace import BlockTrace, Trace
 
 BlockCache = tuple[Tensor, Tensor]
@@ -109,9 +110,17 @@ class Attention(nn.Module):
         self.head_width = head_width
 
     def forward(
-        self, x: Tensor, cache: BlockCache | None, trace: BlockTrace | None
+        self,
+        x: Tensor,
+        cache: BlockCache | None,
+        trace: BlockTrace | None,
+        head_mask: Tensor | None = None,
     ) -> tuple[Tensor, BlockCache]:
-        """Return what to add to x, and the keys and values seen so far."""
+        """Return what to add to x, and the keys and values seen so far.
+
+        `head_mask` (heads,) holds 1.0 for a head that is on and 0.0 for one that is
+        off. A head that is off still gets its keys and values cached.
+        """
         batch, tokens, width = x.shape  # x is (batch, tokens, width)
         # The extra 1 lets every head's table multiply the same rows.
         shared_rows = x.unsqueeze(1)  # (batch, 1, tokens, width)
@@ -153,6 +162,9 @@ class Attention(nn.Module):
 
         # Each token takes a blend of the values, weighted by attention.
         blend = attention @ value  # (batch, heads, tokens, head_width)
+        if head_mask is not None:
+            # A head that is off contributes nothing to the joined row.
+            blend = blend * head_mask.view(1, -1, 1, 1)  # (batch, heads, tokens, hw)
         by_token = blend.transpose(1, 2)  # (batch, tokens, heads, head_width)
         joined = by_token.reshape(batch, tokens, width)  # (batch, tokens, width)
         output = joined @ self.output_table  # (batch, tokens, width)
@@ -170,13 +182,15 @@ class FeedForward(nn.Module):
         self.answer_table = new_table(config.patterns, config.width)
         self.answer_bias = new_bias(config.width)
 
-    def forward(self, x: Tensor) -> Tensor:
+    def forward(self, x: Tensor, trace: BlockTrace | None = None) -> Tensor:
         """Return what to add to x."""
         matches = x @ self.pattern_table  # (batch, tokens, patterns)
         matches = matches + self.pattern_bias  # (batch, tokens, patterns)
         # GELU is a smooth switch: a big match passes through, a negative one fades.
         # It is the one ready-made function here.
         strengths = functional.gelu(matches)  # (batch, tokens, patterns)
+        if trace is not None:
+            trace.pattern_strengths = strengths[0].detach()  # (tokens, patterns)
         answer = strengths @ self.answer_table  # (batch, tokens, width)
         return answer + self.answer_bias  # (batch, tokens, width)
 
@@ -192,18 +206,35 @@ class Block(nn.Module):
         self.feed_forward = FeedForward(config)
 
     def add_attention(
-        self, x: Tensor, cache: BlockCache | None, trace: BlockTrace | None
+        self,
+        x: Tensor,
+        cache: BlockCache | None,
+        trace: BlockTrace | None,
+        head_mask: Tensor | None = None,
+        on: bool = True,
     ) -> tuple[Tensor, BlockCache]:
-        """x = x + attention(norm(x))"""
+        """x = x + attention(norm(x)), or just x when the block is off.
+
+        An off block still works out attention, so the cache and the trace are
+        complete, but adds none of it to x.
+        """
         normed = self.attention_norm(x)  # (batch, tokens, width)
-        found, new_cache = self.attention(normed, cache, trace)
+        found, new_cache = self.attention(normed, cache, trace, head_mask)
         # found is (batch, tokens, width)
+        if not on:
+            found = torch.zeros_like(found)  # (batch, tokens, width)
+        if trace is not None:
+            trace.attention_added = found[0].detach()  # (tokens, width)
         return x + found, new_cache  # (batch, tokens, width)
 
-    def add_feed_forward(self, x: Tensor, trace: BlockTrace | None) -> Tensor:
-        """x = x + feed_forward(norm(x))"""
+    def add_feed_forward(
+        self, x: Tensor, trace: BlockTrace | None, on: bool = True
+    ) -> Tensor:
+        """x = x + feed_forward(norm(x)), or just x when the block is off."""
         normed = self.feed_forward_norm(x)  # (batch, tokens, width)
-        recalled = self.feed_forward(normed)  # (batch, tokens, width)
+        recalled = self.feed_forward(normed, trace)  # (batch, tokens, width)
+        if not on:
+            recalled = torch.zeros_like(recalled)  # (batch, tokens, width)
         if trace is not None:
             trace.feed_forward = recalled[0].detach()  # (tokens, width)
         return x + recalled  # (batch, tokens, width)
@@ -238,17 +269,25 @@ class TinyGPT(nn.Module):
         scores = self.readout(last_row)  # (vocab,)
         return probabilities(scores).detach()  # (vocab,)
 
+    def guesses(self, x: Tensor) -> Tensor:
+        """Probabilities for the next word after every token, for batch item 0."""
+        scores = self.readout(x[0])  # (tokens, vocab)
+        return probabilities(scores).detach()  # (tokens, vocab)
+
     def forward(
         self,
         ids: Tensor,
         cache: list[BlockCache] | None = None,
         trace: Trace | None = None,
+        switches: Switches | None = None,
     ) -> tuple[Tensor, list[BlockCache]]:
         """Return scores (batch, tokens, vocab) and the new cache, one entry per block.
 
         With a cache, `ids` holds only the new tokens, and their positions carry on
-        after the tokens already in the cache.
+        after the tokens already in the cache. `switches` turns heads or blocks off;
+        None leaves everything on.
         """
+        switches = switches or Switches()
         _, tokens = ids.shape  # ids is (batch, tokens)
         seen = 0
         if cache is not None:
@@ -279,13 +318,20 @@ class TinyGPT(nn.Module):
                 block_trace = BlockTrace()
                 trace.blocks.append(block_trace)
 
-            x, block_cache = block.add_attention(x, block_cache, block_trace)
+            head_mask = switches.head_mask(number, self.config.heads)  # (heads,)
+            on = switches.block_on(number)
+
+            x, block_cache = block.add_attention(
+                x, block_cache, block_trace, head_mask, on
+            )
             if block_trace is not None:
                 block_trace.guess_after_attention = self.guess(x)  # (vocab,)
+                block_trace.guesses_after_attention = self.guesses(x)  # (tokens, vocab)
 
-            x = block.add_feed_forward(x, block_trace)
+            x = block.add_feed_forward(x, block_trace, on)
             if block_trace is not None:
                 block_trace.guess_after_block = self.guess(x)  # (vocab,)
+                block_trace.guesses_after_block = self.guesses(x)  # (tokens, vocab)
 
             new_cache.append(block_cache)
 

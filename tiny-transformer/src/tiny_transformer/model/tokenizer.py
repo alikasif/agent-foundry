@@ -7,6 +7,11 @@ END = "<end>"
 class PromptError(ValueError):
     """The prompt cannot be fed to the model. The message says why."""
 
+    def __init__(self, message: str, unknown: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.unknown = unknown if unknown is not None else []
+        """The words not in the vocabulary. Empty unless the error is about them."""
+
 
 class Tokenizer:
     """One id per word. The ids are positions in an alphabetical word list."""
@@ -32,7 +37,8 @@ class Tokenizer:
         if len(unknown) > 0:
             known = ", ".join(self.words[1:])
             raise PromptError(
-                f"Not in the vocabulary: {', '.join(unknown)}. Known words: {known}"
+                f"Not in the vocabulary: {', '.join(unknown)}. Known words: {known}",
+                unknown=unknown,
             )
         return [self.ids[word] for word in words]
 

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tiny Transformer</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/app.js" defer></script>
+    <script src="/static/tour.js" defer></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <h1>Tiny Transformer</h1>
+        <form id="controls" autocomplete="off">
+          <label class="field grow">
+            Prompt
+            <input id="prompt" type="text" spellcheck="false" />
+          </label>
+          <button id="run-button" type="submit">Run</button>
+          <label class="field">
+            Temperature
+            <input id="temperature" type="number" value="1.0" step="any" min="0" />
+          </label>
+          <label class="field">
+            Seed
+            <input id="seed" type="number" value="0" step="1" min="0" />
+          </label>
+          <button id="tour-button" type="button">Start tour</button>
+        </form>
+      </header>
+      <main class="layout">
+        <nav id="diagram" aria-label="The model, top to bottom"></nav>
+        <section class="right">
+          <div id="messages" aria-live="polite"></div>
+          <div id="token-bar"></div>
+          <div id="panel"></div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
