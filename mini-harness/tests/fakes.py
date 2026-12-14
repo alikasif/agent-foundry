@@ -7,6 +7,8 @@ from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 
+from mini_harness.sandbox.base import CommandResult
+
 
 class ScriptedModel:
     """A model that returns the given replies in order and records what it was sent.
@@ -22,6 +24,18 @@ class ScriptedModel:
         self.received.append(list(messages))
         reply = self._replies.pop(0)
         return AIMessage(reply) if isinstance(reply, str) else reply
+
+
+class FakeSandbox:
+    """A sandbox that returns the given result and records the commands it was sent."""
+
+    def __init__(self, result: CommandResult) -> None:
+        self.result = result
+        self.commands: list[tuple[str, int]] = []
+
+    def run(self, command: str, timeout: int) -> CommandResult:
+        self.commands.append((command, timeout))
+        return self.result
 
 
 class StreamingModel(GenericFakeChatModel):

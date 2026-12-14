@@ -4,13 +4,48 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 from langchain_core.messages import AIMessage
 
 from mini_harness import cli
-from tests.fakes import ScriptedModel, StreamingModel, call_tools
+from mini_harness.sandbox.base import CommandResult, Sandbox
+from mini_harness.sandbox.docker.container import SandboxStartError
+from tests.fakes import FakeSandbox, ScriptedModel, StreamingModel, call_tools
+
+
+@dataclass
+class FakeDocker:
+    """Stands in for docker_sandbox, so these tests never start a container."""
+
+    result: CommandResult = field(default_factory=lambda: CommandResult(0, "", False))
+    starts: list[tuple[Path, str, bool]] = field(default_factory=list)
+    running: bool = False
+
+    @contextmanager
+    def sandbox(self, workspace: Path, image: str, network: bool) -> Iterator[Sandbox]:
+        self.starts.append((workspace, image, network))
+        self.running = True
+        try:
+            yield FakeSandbox(self.result)
+        finally:
+            self.running = False
+
+
+class BrokenModel:
+    def invoke(self, messages, /):
+        raise RuntimeError("model is down")
+
+
+@pytest.fixture(autouse=True)
+def fake_docker(monkeypatch: pytest.MonkeyPatch) -> FakeDocker:
+    docker = FakeDocker()
+    monkeypatch.setattr(cli, "docker_sandbox", docker.sandbox)
+    return docker
 
 
 def test_missing_workspace_is_rejected(
@@ -201,3 +236,118 @@ def test_missing_model_is_rejected(
     error = capsys.readouterr().err
     assert "--model" in error
     assert "MODEL environment variable" in error
+
+
+def test_container_defaults_to_no_network(
+    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    model = ScriptedModel(["hello"])
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert fake_docker.starts == [(tmp_path.resolve(), "python:3.13-slim", False)]
+    assert "network is off" in str(model.received[0][0].content)
+
+
+def test_network_and_image_flags(
+    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    model = ScriptedModel(["hello"])
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+
+    cli.main(
+        [
+            "--workspace",
+            str(tmp_path),
+            "--model",
+            "m",
+            "--network",
+            "--image",
+            "x:1",
+            "hi",
+        ]
+    )
+
+    assert fake_docker.starts == [(tmp_path.resolve(), "x:1", True)]
+    assert "network is on" in str(model.received[0][0].content)
+
+
+def test_the_agent_can_run_bash(
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    fake_docker.result = CommandResult(0, "fizz\n", False)
+    model = ScriptedModel(
+        [call_tools(("bash", {"command": "python fizzbuzz.py"})), "ok"]
+    )
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "run it"])
+
+    assert "fizz" in capsys.readouterr().out
+
+
+def test_container_is_removed_after_a_normal_exit(
+    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
+    )
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert not fake_docker.running
+
+
+def test_container_is_removed_after_ctrl_c(
+    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    def interrupt(prompt: str = "") -> str:
+        assert fake_docker.running
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupt)
+
+    assert cli.main(["--workspace", str(tmp_path), "--model", "m"]) == 130
+    assert not fake_docker.running
+
+
+def test_container_is_removed_after_an_error(
+    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: BrokenModel())
+
+    with pytest.raises(RuntimeError, match="model is down"):
+        cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert not fake_docker.running
+
+
+def test_container_start_failure_exits_with_1_and_no_traceback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    def failing_docker(workspace: Path, image: str, network: bool) -> Sandbox:
+        raise SandboxStartError("pull access denied for x")
+
+    monkeypatch.setattr(cli, "docker_sandbox", failing_docker)
+
+    code = cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert code == 1
+    error = capsys.readouterr().err
+    assert "pull access denied for x" in error
+    assert "Traceback" not in error

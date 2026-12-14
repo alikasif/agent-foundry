@@ -8,6 +8,7 @@ from pathlib import Path
 from mini_harness.agent.graph import build_agent
 from mini_harness.agent.prompt import system_prompt
 from mini_harness.model.openrouter import openrouter_model
+from mini_harness.sandbox.docker.container import SandboxStartError, docker_sandbox
 from mini_harness.terminal.chat import chat, run_turn
 from mini_harness.tools.registry import ToolContext, build_tools
 from mini_harness.workspace.paths import Workspace
@@ -15,6 +16,7 @@ from mini_harness.workspace.paths import Workspace
 API_KEY_VARIABLE = "OPENROUTER_API_KEY"
 MODEL_VARIABLE = "MODEL"
 CTRL_C_EXIT_CODE = 130
+START_FAILED_EXIT_CODE = 1
 
 
 def use_utf8_output() -> None:
@@ -38,6 +40,16 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=30,
         help="most model calls per message (default: %(default)s)",
     )
+    parser.add_argument(
+        "--network",
+        action="store_true",
+        help="let commands use the network (default: off)",
+    )
+    parser.add_argument(
+        "--image",
+        default="python:3.13-slim",
+        help="Docker image commands run in (default: %(default)s)",
+    )
     parser.add_argument("task", nargs="?", help="run this one task, then exit")
     args = parser.parse_args(argv)
     if args.task is not None and not args.task.strip():
@@ -56,15 +68,23 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     use_utf8_output()
     args = parse_args(argv)
-    tools = build_tools(ToolContext(Workspace(args.workspace)))
-    agent = build_agent(
-        openrouter_model(args.model, tools), tools, system_prompt(), args.max_steps
-    )
+    workspace = Workspace(args.workspace)
     try:
-        if args.task is not None:
-            run_turn(agent, args.task)
-        else:
-            chat(agent)
+        with docker_sandbox(workspace.root, args.image, args.network) as sandbox:
+            tools = build_tools(ToolContext(workspace, sandbox))
+            agent = build_agent(
+                openrouter_model(args.model, tools),
+                tools,
+                system_prompt(args.network),
+                args.max_steps,
+            )
+            if args.task is not None:
+                run_turn(agent, args.task)
+            else:
+                chat(agent)
+    except SandboxStartError as error:
+        print(f"mini-harness: {error}", file=sys.stderr)
+        return START_FAILED_EXIT_CODE
     except KeyboardInterrupt:
         return CTRL_C_EXIT_CODE
     return 0
