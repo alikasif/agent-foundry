@@ -14,12 +14,6 @@ def test_resolve_finds_a_path_inside(tmp_path: Path):
     )
 
 
-def test_resolve_allows_an_absolute_path_inside(tmp_path: Path):
-    inside = tmp_path / "notes.txt"
-
-    assert Workspace(tmp_path).resolve(str(inside)) == inside.resolve()
-
-
 def test_resolve_rejects_a_path_that_climbs_out(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -34,6 +28,37 @@ def test_resolve_rejects_an_absolute_path_outside(tmp_path: Path):
 
     with pytest.raises(OutsideWorkspaceError):
         Workspace(workspace).resolve(str(tmp_path / "x"))
+
+
+on_windows_only = pytest.mark.skipif(
+    sys.platform != "win32", reason="drives and network paths exist only on Windows"
+)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/workspace/x",
+        pytest.param(r"\\server\share\x", marks=on_windows_only, id="unc"),
+        pytest.param(r"\\.\pipe\x", marks=on_windows_only, id="pipe"),
+        pytest.param(r"C:\x", marks=on_windows_only, id="drive"),
+        pytest.param("C:x", marks=on_windows_only, id="drive-relative"),
+        pytest.param("\\x", marks=on_windows_only, id="root-relative"),
+    ],
+)
+def test_resolve_refuses_a_path_with_a_drive_or_root_before_resolving(
+    path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    workspace = Workspace(tmp_path)
+
+    def must_not_resolve(self: Path, strict: bool = False) -> Path:
+        pytest.fail("the path was resolved before it was refused")
+
+    # Resolving a network path makes Windows contact that server.
+    monkeypatch.setattr(Path, "resolve", must_not_resolve)
+
+    with pytest.raises(OutsideWorkspaceError, match="relative to the workspace"):
+        workspace.resolve(path)
 
 
 def test_resolve_rejects_a_symlink_pointing_outside(tmp_path: Path):

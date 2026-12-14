@@ -17,6 +17,11 @@ from mini_harness.tools.errors import ToolError
 
 StateUpdate = dict[str, list[BaseMessage]]
 
+CUT_OFF = (
+    "your reply was cut off by the output limit, so nothing was run; "
+    "send smaller pieces (for example, write a long file in several steps)"
+)
+
 
 class Model(Protocol):
     def invoke(self, messages: list[BaseMessage], /) -> AIMessage: ...
@@ -32,6 +37,10 @@ def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdat
     """Answer every tool call in the last reply: valid ones in order, then malformed."""
     reply = state["messages"][-1]
     assert isinstance(reply, AIMessage)  # after_model only routes here after a reply
+    if reply.response_metadata.get("finish_reason") == "length":
+        # LangChain closes the unfinished JSON of a cut-off call, so it looks valid.
+        calls = [*reply.tool_calls, *reply.invalid_tool_calls]
+        return {"messages": [error_result(c["id"], c["name"], CUT_OFF) for c in calls]}
     results = [run_call(call, tools) for call in reply.tool_calls]
     results += [
         error_result(call["id"], call["name"], "arguments were not valid JSON")

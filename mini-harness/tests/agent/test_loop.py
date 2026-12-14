@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from langchain_core.messages import (
     AIMessage,
@@ -11,6 +13,8 @@ from langchain_core.tools import tool
 from mini_harness.agent.graph import build_agent
 from mini_harness.agent.steps import shorten
 from mini_harness.tools.errors import ToolError
+from mini_harness.tools.filesystem.tools import filesystem_tools
+from mini_harness.workspace.paths import Workspace
 from tests.fakes import ScriptedModel, call_tools
 
 CONFIG: RunnableConfig = {"configurable": {"thread_id": "test"}}
@@ -237,6 +241,44 @@ def test_valid_calls_get_results_before_malformed_ones():
     state = ask(agent, "go")
 
     assert [m.tool_call_id for m in tool_results(state)] == ["ok-1", "bad-1"]
+
+
+def test_calls_in_a_reply_cut_off_by_the_output_limit_are_not_run(tmp_path: Path):
+    (tmp_path / "notes.txt").write_text("keep me")
+    cut_off = AIMessage(
+        "",
+        tool_calls=[
+            {
+                "type": "tool_call",
+                "name": "write_file",
+                "args": {"path": "notes.txt", "content": "half of the new te"},
+                "id": "ok-1",
+            }
+        ],
+        invalid_tool_calls=[
+            {
+                "type": "invalid_tool_call",
+                "name": "write_file",
+                "args": '{"path": "other.txt", "con',
+                "id": "bad-1",
+                "error": "bad",
+            }
+        ],
+        response_metadata={"finish_reason": "length"},
+    )
+    model = ScriptedModel([cut_off, "ok"])
+    agent = build_agent(model, filesystem_tools(Workspace(tmp_path)), "be brief")
+
+    state = ask(agent, "go")
+
+    assert (tmp_path / "notes.txt").read_text() == "keep me"
+    assert not (tmp_path / "other.txt").exists()
+    results = tool_results(state)
+    assert [m.tool_call_id for m in results] == ["ok-1", "bad-1"]
+    for result in results:
+        assert result.status == "error"
+        assert "cut off" in result.text
+        assert "nothing was run" in result.text
 
 
 def test_bug_in_a_tool_propagates():
