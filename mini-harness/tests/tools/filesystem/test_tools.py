@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from langchain_core.tools import BaseTool
 
+from mini_harness.sandbox.docker.container import docker_sandbox
 from mini_harness.tools.errors import ToolError
 from mini_harness.tools.filesystem.tools import filesystem_tools
 from mini_harness.workspace.paths import Workspace
@@ -36,6 +37,15 @@ def test_list_files_in_a_subfolder(tmp_path: Path):
     (tmp_path / "docs" / "a.txt").write_text("")
 
     assert tools_for(tmp_path)["list_files"].invoke({"path": "docs"}) == "a.txt"
+
+
+@pytest.mark.docker
+def test_list_files_survives_a_symlink_made_in_the_container(tmp_path: Path):
+    (tmp_path / "real.txt").write_text("hi")
+    with docker_sandbox(tmp_path, "python:3.13-slim", network=False) as sandbox:
+        sandbox.run("ln -s real.txt link.txt", 20)
+
+    assert tools_for(tmp_path)["list_files"].invoke({}) == "link.txt\nreal.txt"
 
 
 def test_missing_file_is_a_tool_error(tmp_path: Path):

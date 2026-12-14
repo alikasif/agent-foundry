@@ -10,12 +10,11 @@ from mini_harness.tools.errors import ToolError
 
 # Tavily's errors share no base class, so they are listed. InvalidAPIKeyError is
 # left out on purpose: the model can't fix a wrong key, so the session ends with it.
-SEARCH_FAILURES = (
+TAVILY_FAILURES = (
     UsageLimitExceededError,
     BadRequestError,
     ForbiddenError,
     TavilyTimeoutError,
-    requests.RequestException,
 )
 
 
@@ -36,10 +35,13 @@ def web_search_tool(client: SearchClient) -> BaseTool:
         """
         try:
             response = client.search(query, max_results=max_results)
-        except SEARCH_FAILURES as error:
+        except TAVILY_FAILURES as error:
             raise ToolError(
                 f"web search failed ({type(error).__name__}): {error}"
             ) from error
+        except requests.RequestException as error:
+            # Only the type: the text of an InvalidHeader error quotes the API key.
+            raise ToolError(f"web search failed ({type(error).__name__})") from error
         return format_results(response["results"])
 
     return web_search

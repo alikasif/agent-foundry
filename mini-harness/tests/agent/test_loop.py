@@ -183,7 +183,36 @@ def test_malformed_json_arguments():
     assert "JSON" in result.text
 
 
-def test_malformed_call_without_name_or_id_still_gets_a_result():
+def sent_calls(state) -> list:
+    """The tool calls, valid and malformed, that the model's replies asked for."""
+    return [
+        call
+        for m in state["messages"]
+        if isinstance(m, AIMessage)
+        for call in [*m.tool_calls, *m.invalid_tool_calls]
+    ]
+
+
+def test_calls_without_an_id_get_distinct_ids_that_their_results_share():
+    without_ids = AIMessage(
+        "",
+        tool_calls=[
+            {"type": "tool_call", "name": "echo", "args": {"text": t}, "id": None}
+            for t in ("a", "b")
+        ],
+    )
+    agent = build_agent(ScriptedModel([without_ids, "ok"]), TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    ids = [call["id"] for call in sent_calls(state)]
+    assert all(ids)
+    assert len(set(ids)) == 2
+    assert [m.tool_call_id for m in tool_results(state)] == ids
+    assert [m.content for m in tool_results(state)] == ["a", "b"]
+
+
+def test_malformed_call_without_name_or_id_gets_both_and_a_result():
     bad_call = AIMessage(
         "",
         invalid_tool_calls=[
@@ -200,24 +229,12 @@ def test_malformed_call_without_name_or_id_still_gets_a_result():
 
     state = ask(agent, "go")
 
+    [call] = sent_calls(state)
+    assert call["id"]
+    assert call["name"]
     [result] = tool_results(state)
     assert result.status == "error"
-
-
-def test_call_without_an_id_still_gets_a_result():
-    call_without_id = AIMessage(
-        "",
-        tool_calls=[
-            {"type": "tool_call", "name": "echo", "args": {"text": "hi"}, "id": None}
-        ],
-    )
-    agent = build_agent(ScriptedModel([call_without_id, "ok"]), TOOLS, "be brief")
-
-    state = ask(agent, "go")
-
-    [result] = tool_results(state)
-    assert result.content == "hi"
-    assert result.status == "success"
+    assert result.tool_call_id == call["id"]
 
 
 def test_valid_calls_get_results_before_malformed_ones():

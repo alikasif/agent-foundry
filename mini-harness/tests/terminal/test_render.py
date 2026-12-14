@@ -54,7 +54,7 @@ def test_tool_calls_and_results_are_shown_one_line_each(
     renderer.tool_result(ToolMessage("hello\nworld\n!", tool_call_id="call-1"))
 
     assert capsys.readouterr().out == (
-        "[step 1] read_file  path=notes.txt\n         hello ... (2 more lines)\n"
+        "[step 1] read_file  path=notes.txt\n         hello | world | !\n"
     )
 
 
@@ -100,9 +100,9 @@ def test_malformed_call_is_shown_not_reported_as_empty(
         invalid_tool_calls=[
             {
                 "type": "invalid_tool_call",
-                "name": None,
+                "name": "echo",
                 "args": None,
-                "id": None,
+                "id": "bad-1",
                 "error": "bad",
             }
         ],
@@ -110,9 +110,9 @@ def test_malformed_call_is_shown_not_reported_as_empty(
 
     renderer.model_done(reply)
 
-    out = capsys.readouterr().out
-    assert "(no reply)" not in out
-    assert "[step 1]" in out
+    assert capsys.readouterr().out == (
+        "[step 1] echo  (arguments were not valid JSON)\n"
+    )
 
 
 def test_limit_notice_is_shown(capsys: pytest.CaptureFixture[str]):
@@ -129,9 +129,38 @@ def test_one_line_cuts_long_lines():
     assert one_line("x" * 100, width=10) == "xxxxxxxxxx..."
 
 
-def test_one_line_counts_the_hidden_lines():
-    assert one_line("a\nb\nc") == "a ... (2 more lines)"
+def test_one_line_joins_the_non_empty_lines():
+    assert one_line("exit code: 0\n1\n\n  2  \nFizz\n") == "exit code: 0 | 1 | 2 | Fizz"
 
 
-def test_one_line_uses_the_singular_for_one_hidden_line():
-    assert one_line("a\nb") == "a ... (1 more line)"
+def test_one_line_cuts_the_joined_text():
+    assert one_line("abc\ndef", width=5) == "abc |..."
+
+
+def test_one_line_of_blank_text_is_empty():
+    assert one_line(" \n\n") == ""
+
+
+def test_a_reply_cut_off_by_the_output_limit_is_announced(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+
+    renderer.model_done(
+        AIMessage("The answer is", response_metadata={"finish_reason": "length"})
+    )
+
+    assert (
+        capsys.readouterr().out
+        == "The answer is\n(reply cut off by the output limit)\n"
+    )
+
+
+def test_a_reply_that_finished_has_no_cut_off_notice(
+    capsys: pytest.CaptureFixture[str],
+):
+    Renderer().model_done(
+        AIMessage("done", response_metadata={"finish_reason": "stop"})
+    )
+
+    assert "cut off" not in capsys.readouterr().out

@@ -159,16 +159,29 @@ def test_ctrl_c_stops_a_streaming_reply_straight_away(
     assert time.monotonic() - started < 2  # the full reply takes about 8 seconds
 
 
-def test_piped_output_accepts_emoji():
-    code = "from mini_harness import cli; cli.use_utf8_output(); print('\\U0001f600')"
+def print_after_use_utf8_output(
+    text_literal: str,
+) -> subprocess.CompletedProcess[bytes]:
+    """Print a Python string literal, piped, on a console that defaults to cp1252."""
+    code = f"from mini_harness import cli; cli.use_utf8_output(); print({text_literal})"
     env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
-
-    result = subprocess.run(
+    return subprocess.run(
         [sys.executable, "-c", code], env=env, capture_output=True, check=False
     )
 
+
+def test_piped_output_accepts_emoji():
+    result = print_after_use_utf8_output("'\\U0001f600'")
+
     assert result.returncode == 0, result.stderr.decode()
     assert result.stdout.decode("utf-8").strip() == "\U0001f600"
+
+
+def test_piped_output_survives_a_lone_surrogate():
+    result = print_after_use_utf8_output("'a\\ud800b'")
+
+    assert result.returncode == 0, result.stderr.decode()
+    assert result.stdout.decode("utf-8").strip() == "a?b"
 
 
 def test_max_steps_below_one_is_rejected(

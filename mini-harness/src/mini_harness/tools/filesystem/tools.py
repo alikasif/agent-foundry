@@ -1,3 +1,5 @@
+import os
+
 from langchain_core.tools import BaseTool, tool
 
 from mini_harness.tools.errors import file_errors, refuse_folder
@@ -39,10 +41,13 @@ def filesystem_tools(workspace: Workspace) -> list[BaseTool]:
         """
         with file_errors(path):
             target = workspace.resolve(path)
-            names = [
-                entry.name + ("/" if entry.is_dir() else "")
-                for entry in target.iterdir()
-            ]
+            # Not following links: a Linux symlink made in the container cannot
+            # be followed on Windows, and failing on it would hide the whole folder.
+            with os.scandir(target) as entries:
+                names = [
+                    entry.name + ("/" if entry.is_dir(follow_symlinks=False) else "")
+                    for entry in entries
+                ]
         return "\n".join(sorted(names)) or "(empty folder)"
 
     return [read_file, write_file, list_files]

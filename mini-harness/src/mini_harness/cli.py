@@ -24,10 +24,14 @@ START_FAILED_EXIT_CODE = 1
 
 
 def use_utf8_output() -> None:
-    """Stop emoji crashing output piped to a file on Windows (default cp1252)."""
+    """Stop emoji crashing output piped to a file on Windows (default cp1252).
+
+    Text that cannot be encoded at all, such as a lone surrogate the model sent,
+    prints as "?" instead of ending the session.
+    """
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def strip_api_keys() -> None:

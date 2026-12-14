@@ -7,13 +7,10 @@ STEP_INDENT = " " * len("[step 1] ")
 
 
 def one_line(text: str, width: int = 80) -> str:
-    """The first line of `text`, cut to `width`, with a count of the lines left out."""
-    first, *rest = text.strip().splitlines() or [""]
-    if len(first) > width:
-        first = first[:width] + "..."
-    if rest:
-        first += f" ... ({len(rest)} more {'line' if len(rest) == 1 else 'lines'})"
-    return first
+    """The non-empty lines of `text` joined with " | ", cut to `width`."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    joined = " | ".join(lines)
+    return joined[:width] + "..." if len(joined) > width else joined
 
 
 def show_args(args: dict[str, Any]) -> str:
@@ -47,12 +44,15 @@ class Renderer:
         else:
             print(message.text)
         self._streamed_this_reply = False
+        if message.response_metadata.get("finish_reason") == "length":
+            print("(reply cut off by the output limit)")
         for call in message.tool_calls:
             args = show_args(call["args"])
             print(f"[step {self._step}] {call['name']}  {args}".rstrip())
         for call in message.invalid_tool_calls:
-            name = call["name"] or "(no name)"
-            print(f"[step {self._step}] {name}  (arguments were not valid JSON)")
+            print(
+                f"[step {self._step}] {call['name']}  (arguments were not valid JSON)"
+            )
         if message.usage_metadata:
             self._usage_reported = True
             self._input_tokens += message.usage_metadata["input_tokens"]

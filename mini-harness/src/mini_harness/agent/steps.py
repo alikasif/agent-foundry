@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from typing import Literal, Protocol
+from uuid import uuid4
 
 from langchain_core.messages import (
     AIMessage,
@@ -8,6 +9,7 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langchain_core.messages.content import InvalidToolCall
 from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool
 from langgraph.graph import MessagesState
@@ -30,7 +32,20 @@ class Model(Protocol):
 def model_step(state: MessagesState, model: Model, prompt: str) -> StateUpdate:
     """Ask the model for the next reply. The prompt is sent first but never stored."""
     reply = model.invoke([SystemMessage(prompt), *state["messages"]])
+    fill_in_missing_call_fields(reply)
     return {"messages": [reply]}
+
+
+def fill_in_missing_call_fields(reply: AIMessage) -> None:
+    """Give every call an id, and a malformed one a name, before the reply is stored.
+
+    A streamed call can arrive without them. The results and the next request,
+    which sends this reply back, must agree on the same values.
+    """
+    for call in [*reply.tool_calls, *reply.invalid_tool_calls]:
+        call["id"] = call["id"] or uuid4().hex
+    for invalid_call in reply.invalid_tool_calls:
+        invalid_call["name"] = invalid_call["name"] or "unnamed"
 
 
 def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdate:
@@ -40,10 +55,10 @@ def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdat
     if reply.response_metadata.get("finish_reason") == "length":
         # LangChain closes the unfinished JSON of a cut-off call, so it looks valid.
         calls = [*reply.tool_calls, *reply.invalid_tool_calls]
-        return {"messages": [error_result(c["id"], c["name"], CUT_OFF) for c in calls]}
+        return {"messages": [error_result(call, CUT_OFF) for call in calls]}
     results = [run_call(call, tools) for call in reply.tool_calls]
     results += [
-        error_result(call["id"], call["name"], "arguments were not valid JSON")
+        error_result(call, "arguments were not valid JSON")
         for call in reply.invalid_tool_calls
     ]
     return {"messages": list(results)}
@@ -51,9 +66,7 @@ def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdat
 
 def run_call(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage:
     """Run one tool call. Failures the model can fix come back as error results."""
-    # A streamed call can arrive without an id, and invoke only returns a
-    # ToolMessage when it has one.
-    result = call_tool({**call, "id": call["id"] or ""}, tools)
+    result = call_tool(call, tools)
     result.content = shorten(result.text)
     return result
 
@@ -63,13 +76,13 @@ def call_tool(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage:
     if tool is None:
         known = ", ".join(tools)
         message = f"unknown tool {call['name']!r}; the tools are: {known}"
-        return error_result(call["id"], call["name"], message)
+        return error_result(call, message)
     try:
         return tool.invoke(call)
     except ToolError as error:
-        return error_result(call["id"], call["name"], str(error))
+        return error_result(call, str(error))
     except ValidationError as error:
-        return error_result(call["id"], call["name"], describe(error))
+        return error_result(call, describe(error))
 
 
 def describe(error: ValidationError) -> str:
@@ -78,8 +91,11 @@ def describe(error: ValidationError) -> str:
     return "invalid arguments: " + "; ".join(problems)
 
 
-def error_result(call_id: str | None, name: str | None, message: str) -> ToolMessage:
-    return ToolMessage(message, tool_call_id=call_id or "", name=name, status="error")
+def error_result(call: ToolCall | InvalidToolCall, message: str) -> ToolMessage:
+    assert call["id"] is not None  # model_step fills in missing ids
+    return ToolMessage(
+        message, tool_call_id=call["id"], name=call["name"], status="error"
+    )
 
 
 def after_model(state: MessagesState) -> Literal["tools", "__end__"]:

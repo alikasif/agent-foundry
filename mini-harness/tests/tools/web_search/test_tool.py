@@ -77,7 +77,6 @@ def test_no_results_says_so():
         BadRequestError("query too long"),
         ForbiddenError("not allowed"),
         TavilyTimeoutError(60),
-        requests.ConnectionError("no route to host"),
     ],
     ids=lambda error: type(error).__name__,
 )
@@ -86,6 +85,18 @@ def test_search_failures_are_tool_errors(error: Exception):
         web_search_tool(FakeSearch(error=error)).invoke({"query": "x"})
 
     assert str(error) in str(raised.value)
+
+
+def test_a_failed_request_names_only_the_error_type_so_it_cannot_quote_a_key():
+    # requests quotes the whole header, key included, in this error's text.
+    error = requests.exceptions.InvalidHeader(
+        "Invalid return character in header: Authorization: Bearer tvly-secret\r\n"
+    )
+
+    with pytest.raises(ToolError) as raised:
+        web_search_tool(FakeSearch(error=error)).invoke({"query": "x"})
+
+    assert str(raised.value) == "web search failed (InvalidHeader)"
 
 
 def test_invalid_key_propagates():
