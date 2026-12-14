@@ -66,7 +66,8 @@ uv run --env-file .env mini-harness --workspace path/to/folder "list the files h
 
 File tools only reach inside the workspace. A tool failure (a missing file, a
 timeout, a search limit) goes back to the model as a result, so it can try
-something else.
+something else. A rejected OpenRouter or Tavily key is different: the model
+can't fix it, so the session ends with the error.
 
 ## How the loop works
 
@@ -74,14 +75,18 @@ Read these in order, in `src/mini_harness/`:
 
 1. `cli.py`: reads the flags and keys, starts the container, wires everything.
 2. `terminal/chat.py`: sends your message to the agent and prints what happens.
+   `terminal/render.py` does the printing: streamed text, steps, token totals.
 3. `agent/graph.py`: the loop itself. Two nodes, model and tools, joined by routing.
 4. `agent/steps.py`: what each node does. The model replies; if it asked for
    tools they run and the model is called again; otherwise the turn ends.
    It also holds the step limit and the cap on result size.
-5. `tools/registry.py`: the list of tools the model is given.
-6. `tools/<name>/`: one folder per tool. `tools/errors.py` has `ToolError`, the
-   failure the model is allowed to see.
-7. `sandbox/docker/container.py`: the container behind `bash`.
+5. `agent/prompt.py`: the system prompt. `model/openrouter.py`: the model, with
+   the tools bound to it.
+6. `tools/registry.py`: the list of tools the model is given.
+7. `tools/<name>/`: the code of each tool (the three file tools share
+   `tools/filesystem/`). `tools/errors.py` has `ToolError`, the failure the
+   model is allowed to see.
+8. `sandbox/docker/container.py`: the container behind `bash`.
 
 ## Add a tool
 
@@ -120,5 +125,5 @@ uv run ruff check          # lint
   is gone.
 - Background processes started by a command are stopped when that command ends.
 - In a file with mixed line endings (some `\n`, some `\r\n`), an `edit_file`
-  that spans several lines fails with "found 0 matches" instead of changing the
-  wrong thing.
+  that spans several lines fails with "found 0 matches" when the lines it
+  matches end in a plain `\n`, instead of changing the wrong thing.

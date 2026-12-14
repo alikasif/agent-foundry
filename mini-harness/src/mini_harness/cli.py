@@ -13,6 +13,7 @@ from mini_harness.model.openrouter import openrouter_model
 from mini_harness.sandbox.docker.container import SandboxStartError, docker_sandbox
 from mini_harness.terminal.chat import chat, run_turn
 from mini_harness.tools.registry import ToolContext, build_tools
+from mini_harness.tools.web_search.tool import SearchClient
 from mini_harness.workspace.paths import Workspace
 
 API_KEY_VARIABLE = "OPENROUTER_API_KEY"
@@ -27,6 +28,18 @@ def use_utf8_output() -> None:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
+
+
+def strip_api_keys() -> None:
+    """Remove stray whitespace, such as a trailing newline, from the API keys.
+
+    requests rejects a header value ending in a line ending, and its error message
+    quotes the whole header, key included. Stripping the environment once, up front,
+    also covers ChatOpenRouter, which reads its key from there itself.
+    """
+    for name in (API_KEY_VARIABLE, SEARCH_KEY_VARIABLE):
+        if name in os.environ:
+            os.environ[name] = os.environ[name].strip()
 
 
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -72,16 +85,16 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     use_utf8_output()
+    strip_api_keys()
     args = parse_args(argv)
     workspace = Workspace(args.workspace)
     print("Starting the container...", file=sys.stderr)
     try:
         with docker_sandbox(workspace.root, args.image, args.network) as sandbox:
-            search = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
             # TavilyClient.search does match SearchClient, but its parameters are
             # typed "str = None", which pyright rejects. Its code is not ours to fix.
-            context = ToolContext(workspace, sandbox, search)  # pyright: ignore[reportArgumentType]
-            tools = build_tools(context)
+            search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])  # pyright: ignore[reportAssignmentType]
+            tools = build_tools(ToolContext(workspace, sandbox, search))
             agent = build_agent(
                 openrouter_model(args.model, tools),
                 tools,

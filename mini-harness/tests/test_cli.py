@@ -420,3 +420,58 @@ def test_the_agent_can_search_the_web(tmp_path: Path, monkeypatch: pytest.Monkey
     assert created_with == ["test-tavily-key"]
     assert search.searches == [("python release", 5)]
     assert "https://python.org" in str(model.received[1][-1].content)
+
+
+def test_search_key_with_a_stray_line_ending_reaches_the_client_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-secret\r\n")
+    created_with: list[str] = []
+
+    def fake_client(api_key: str) -> FakeSearch:
+        created_with.append(api_key)
+        return FakeSearch()
+
+    monkeypatch.setattr(cli, "TavilyClient", fake_client)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
+    )
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert created_with == ["tvly-secret"]
+
+
+def test_openrouter_key_with_a_stray_line_ending_is_clean_when_the_model_is_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret\r\n")
+    seen: list[str | None] = []
+
+    def fake_model(model_id: str, tools):
+        seen.append(os.environ.get("OPENROUTER_API_KEY"))
+        return ScriptedModel(["hello"])
+
+    monkeypatch.setattr(cli, "openrouter_model", fake_model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert seen == ["sk-or-secret"]
+
+
+@pytest.mark.parametrize("variable", ["OPENROUTER_API_KEY", "TAVILY_API_KEY"])
+def test_blank_key_is_reported_as_not_set(
+    variable: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv(variable, " \r\n")
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert exit_info.value.code == 2
+    assert f"{variable} is not set" in capsys.readouterr().err
