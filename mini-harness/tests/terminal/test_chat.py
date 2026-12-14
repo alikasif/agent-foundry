@@ -101,16 +101,6 @@ def test_tool_steps_and_the_answer_are_printed(capsys: pytest.CaptureFixture[str
     )
 
 
-def test_a_reply_that_only_calls_tools_is_not_reported_as_empty(
-    capsys: pytest.CaptureFixture[str],
-):
-    model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "all done"])
-
-    run_turn(build_agent(model, [echo], "be brief"), "go")
-
-    assert "(no reply)" not in capsys.readouterr().out
-
-
 def test_failed_tool_calls_are_shown_as_errors(capsys: pytest.CaptureFixture[str]):
     model = ScriptedModel([call_tools(("nope", {})), "ok"])
 

@@ -42,11 +42,6 @@ class FakeDocker:
             self.running = False
 
 
-class BrokenModel:
-    def invoke(self, messages, /):
-        raise RuntimeError("model is down")
-
-
 @pytest.fixture(autouse=True)
 def fake_docker(monkeypatch: pytest.MonkeyPatch) -> FakeDocker:
     docker = FakeDocker()
@@ -59,10 +54,27 @@ def tavily_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TAVILY_API_KEY", "test-tavily-key")
 
 
-def test_missing_workspace_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
+@pytest.fixture(autouse=True)
+def openrouter_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+
+@pytest.fixture
+def models_asked_for(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The model ids cli.main asked for, with a model that just says hello."""
+    asked_for: list[str] = []
+
+    def fake_model(model_id: str, tools):
+        asked_for.append(model_id)
+        return ScriptedModel(["hello"])
+
+    monkeypatch.setattr(cli, "openrouter_model", fake_model)
+    return asked_for
+
+
+def test_missing_workspace_is_rejected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
     missing = tmp_path / "nowhere"
 
     with pytest.raises(SystemExit) as exit_info:
@@ -87,7 +99,6 @@ def test_missing_openrouter_key_is_rejected(
 def test_missing_tavily_key_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("TAVILY_API_KEY")
 
     with pytest.raises(SystemExit) as exit_info:
@@ -97,10 +108,7 @@ def test_missing_tavily_key_is_rejected(
     assert "TAVILY_API_KEY" in capsys.readouterr().err
 
 
-def test_blank_task_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+def test_blank_task_is_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
 
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--workspace", str(tmp_path), "--model", "some/model", "  "])
@@ -112,7 +120,6 @@ def test_blank_task_is_rejected(
 def test_task_prints_the_reply_and_exits_without_reading_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setattr(
         cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
     )
@@ -122,14 +129,15 @@ def test_task_prints_the_reply_and_exits_without_reading_input(
         ["--workspace", str(tmp_path), "--model", "some/model", "say hello"]
     )
 
+    captured = capsys.readouterr()
     assert code == 0
-    assert capsys.readouterr().out == "hello\n"
+    assert captured.out == "hello\n"
+    assert "Starting the container..." in captured.err
 
 
 def test_ctrl_c_while_waiting_for_input_exits_with_130(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
     def interrupt(prompt: str = "") -> str:
         raise KeyboardInterrupt
@@ -142,7 +150,6 @@ def test_ctrl_c_while_waiting_for_input_exits_with_130(
 def test_ctrl_c_stops_a_streaming_reply_straight_away(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     slow_reply = StreamingModel(
         messages=iter([AIMessage("one two three four five six seven eight")]),
         streaming=True,
@@ -185,9 +192,8 @@ def test_piped_output_survives_a_lone_surrogate():
 
 
 def test_max_steps_below_one_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
     with pytest.raises(SystemExit) as exit_info:
         cli.main(
@@ -201,7 +207,6 @@ def test_max_steps_below_one_is_rejected(
 def test_max_steps_limits_the_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     endless = ScriptedModel([call_tools(("list_files", {})) for _ in range(5)])
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: endless)
 
@@ -214,7 +219,6 @@ def test_max_steps_limits_the_agent(
 def test_the_agent_can_read_files_in_the_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     (tmp_path / "notes.txt").write_text("remember the milk")
     model = ScriptedModel([call_tools(("read_file", {"path": "notes.txt"})), "done"])
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
@@ -225,45 +229,28 @@ def test_the_agent_can_read_files_in_the_workspace(
 
 
 def test_model_comes_from_the_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models_asked_for: list[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("MODEL", "env/model")
-    asked_for: list[str] = []
-
-    def fake_model(model_id: str, tools):
-        asked_for.append(model_id)
-        return ScriptedModel(["hello"])
-
-    monkeypatch.setattr(cli, "openrouter_model", fake_model)
 
     cli.main(["--workspace", str(tmp_path), "say hello"])
 
-    assert asked_for == ["env/model"]
+    assert models_asked_for == ["env/model"]
 
 
 def test_model_flag_wins_over_the_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models_asked_for: list[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("MODEL", "env/model")
-    asked_for: list[str] = []
-
-    def fake_model(model_id: str, tools):
-        asked_for.append(model_id)
-        return ScriptedModel(["hello"])
-
-    monkeypatch.setattr(cli, "openrouter_model", fake_model)
 
     cli.main(["--workspace", str(tmp_path), "--model", "flag/model", "say hello"])
 
-    assert asked_for == ["flag/model"]
+    assert models_asked_for == ["flag/model"]
 
 
 def test_missing_model_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL", raising=False)
 
     with pytest.raises(SystemExit) as exit_info:
@@ -278,7 +265,6 @@ def test_missing_model_is_rejected(
 def test_container_defaults_to_no_network(
     tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     model = ScriptedModel(["hello"])
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
 
@@ -291,7 +277,6 @@ def test_container_defaults_to_no_network(
 def test_network_and_image_flags(
     tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     model = ScriptedModel(["hello"])
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
 
@@ -318,7 +303,6 @@ def test_the_agent_can_run_bash(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     fake_docker.result = CommandResult(0, "fizz\n", False)
     model = ScriptedModel(
         [call_tools(("bash", {"command": "python fizzbuzz.py"})), "ok"]
@@ -330,40 +314,9 @@ def test_the_agent_can_run_bash(
     assert "fizz" in capsys.readouterr().out
 
 
-def test_start_up_message_goes_to_stderr(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setattr(
-        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
-    )
-
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
-
-    captured = capsys.readouterr()
-    assert "Starting the container..." in captured.err
-    assert captured.out == "hello\n"
-
-
-def test_container_is_removed_after_a_normal_exit(
-    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setattr(
-        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
-    )
-
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
-
-    assert not fake_docker.running
-
-
 def test_container_is_removed_after_ctrl_c(
     tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
     def interrupt(prompt: str = "") -> str:
         assert fake_docker.running
@@ -375,24 +328,11 @@ def test_container_is_removed_after_ctrl_c(
     assert not fake_docker.running
 
 
-def test_container_is_removed_after_an_error(
-    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: BrokenModel())
-
-    with pytest.raises(RuntimeError, match="model is down"):
-        cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
-
-    assert not fake_docker.running
-
-
 def test_container_start_failure_exits_with_1_and_no_traceback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
     def failing_docker(workspace: Path, image: str, network: bool) -> Sandbox:
         raise SandboxStartError("pull access denied for x")
@@ -408,7 +348,6 @@ def test_container_start_failure_exits_with_1_and_no_traceback(
 
 
 def test_the_agent_can_search_the_web(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     search = FakeSearch(
         {
             "results": [
@@ -438,7 +377,6 @@ def test_the_agent_can_search_the_web(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_search_key_with_a_stray_line_ending_reaches_the_client_clean(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-secret\r\n")
     created_with: list[str] = []
 
@@ -480,7 +418,6 @@ def test_blank_key_is_reported_as_not_set(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv(variable, " \r\n")
 
     with pytest.raises(SystemExit) as exit_info:

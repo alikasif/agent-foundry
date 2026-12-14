@@ -49,7 +49,7 @@ uv run --env-file .env mini-harness --workspace path/to/folder "list the files h
 | `--workspace FOLDER` | The folder the agent works in. Required. |
 | `--model ID` | OpenRouter model id. Defaults to the `MODEL` variable. |
 | `--max-steps N` | Most model calls per message. Default 30. |
-| `--network` | Let shell commands use the network. Default off. Web search works either way. |
+| `--network` | Let shell commands use the network. Default off, which also means no `pip install`. Web search works either way. |
 | `--image NAME` | Docker image for commands. Default `python:3.13-slim`. |
 | `task` | One task to run, then exit. Without it you get a chat. |
 
@@ -64,10 +64,11 @@ uv run --env-file .env mini-harness --workspace path/to/folder "list the files h
 | `bash` | Run a shell command in the container; the workspace is `/workspace`. |
 | `web_search` | Search the web through Tavily: title, URL and snippet per result. |
 
-File tools only reach inside the workspace. A tool failure (a missing file, a
-timeout, a search limit) goes back to the model as a result, so it can try
-something else. A rejected OpenRouter or Tavily key is different: the model
-can't fix it, so the session ends with the error.
+File tools only reach inside the workspace, and take paths relative to it: a
+path with a drive or root (`C:\x`, `\\server\share`, `/x`) is refused. A tool
+failure (a missing file, a timeout, a search limit) goes back to the model as a
+result, so it can try something else. A rejected OpenRouter or Tavily key is
+different: the model can't fix it, so the session ends with the error.
 
 ## How the loop works
 
@@ -83,9 +84,9 @@ Read these in order, in `src/mini_harness/`:
 5. `agent/prompt.py`: the system prompt. `model/openrouter.py`: the model, with
    the tools bound to it.
 6. `tools/registry.py`: the list of tools the model is given.
-7. `tools/<name>/`: the code of each tool (the three file tools share
-   `tools/filesystem/`). `tools/errors.py` has `ToolError`, the failure the
-   model is allowed to see.
+7. `tools/<name>/`: the code of each tool (`read_file`, `write_file` and
+   `list_files` share `tools/filesystem/`). `tools/errors.py` has `ToolError`,
+   the failure the model is allowed to see.
 8. `sandbox/docker/container.py`: the container behind `bash`.
 
 ## Add a tool
@@ -98,6 +99,12 @@ Read these in order, in `src/mini_harness/`:
 3. If the tool needs something new from outside (a client, a folder), add a
    field to `ToolContext` in the same file and pass it in from `cli.py`.
 4. Add tests under `tests/tools/<name>/`, which mirror the source.
+
+## Add a sandbox
+
+`bash` only needs a `Sandbox` (see `sandbox/base.py`): a class with
+`run(command, timeout)` that returns a `CommandResult`. Put yours in its own
+folder under `sandbox/`, then use it in `cli.py` in place of `docker_sandbox`.
 
 ## Tests and checks
 
@@ -113,9 +120,15 @@ uv run ruff check          # lint
 ## Risks and limits
 
 - There are no approval prompts. The agent can change or delete anything inside
-  the workspace, so point it at a git repo or a scratch folder.
+  the workspace, so point it at a scratch folder or a copy.
+- A git repo is not a safe workspace as it stands. The agent can edit
+  `.git/config` and `.git/hooks`, and git runs what they name on your machine
+  the next time you use it there (`core.fsmonitor` is one way). Check those
+  files before running git in the workspace, or use a folder without `.git`.
 - Any file the agent reads is sent to the model provider. Keep secrets out of
   the workspace.
+- `web_search` queries leave your machine even when `--network` is off, so a
+  query can carry anything the agent has read from the workspace.
 - Code the agent writes is isolated only while it runs in the container. Review
   it before running it on your machine.
 - Tool use varies by model. Pick one that OpenRouter lists as supporting tools.
@@ -124,6 +137,13 @@ uv run ruff check          # lint
 - Memory is kept only while the program runs. When you exit, the conversation
   is gone.
 - Background processes started by a command are stopped when that command ends.
+- The container is removed when the program ends. A second Ctrl+C during that
+  clean-up, or closing the window, can leave it running. List it with
+  `docker ps -a --filter label=mini-harness` and remove it with
+  `docker rm -f NAME`.
+- A reply that the model's output limit cuts off is detected, and its tool calls
+  are not run. A provider that cuts a reply off without reporting that still gets
+  its half-written tool call run.
 - In a file with mixed line endings (some `\n`, some `\r\n`), an `edit_file`
   that spans several lines fails with "found 0 matches" when the lines it
   matches end in a plain `\n`, instead of changing the wrong thing.

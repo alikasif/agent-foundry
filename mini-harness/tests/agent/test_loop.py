@@ -333,11 +333,14 @@ def test_step_limit_resets_each_message():
     assert state["messages"][-1].content == "second done"
 
 
-def test_recursion_limit_leaves_room_for_every_step():
-    agent = build_agent(ScriptedModel([]), TOOLS, "be brief", max_steps=30)
+def test_endless_calls_stop_at_the_default_step_limit_without_a_graph_error():
+    model = ScriptedModel([call_tools(("echo", {"text": "again"})) for _ in range(40)])
+    agent = build_agent(model, TOOLS, "be brief")
 
-    assert agent.config is not None
-    assert agent.config.get("recursion_limit") == 2 * 30 + 5
+    state = ask(agent, "go")
+
+    assert len(model.received) == 30
+    assert isinstance(state["messages"][-1], ToolMessage)
 
 
 def test_long_result_is_shortened():

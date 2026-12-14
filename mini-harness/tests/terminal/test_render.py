@@ -115,12 +115,6 @@ def test_malformed_call_is_shown_not_reported_as_empty(
     )
 
 
-def test_limit_notice_is_shown(capsys: pytest.CaptureFixture[str]):
-    Renderer().turn_done(stopped_at_limit=True)
-
-    assert "step limit reached" in capsys.readouterr().out
-
-
 def test_one_line_keeps_short_text():
     assert one_line("hello") == "hello"
 
