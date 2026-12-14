@@ -1,11 +1,16 @@
+import _thread
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from mini_harness import cli
+from tests.fakes import ScriptedModel, StreamingModel
 
 
 def test_missing_workspace_is_rejected(
@@ -33,7 +38,38 @@ def test_missing_openrouter_key_is_rejected(
     assert "OPENROUTER_API_KEY" in capsys.readouterr().err
 
 
-def test_ctrl_c_exits_with_130(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_blank_task_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--workspace", str(tmp_path), "--model", "some/model", "  "])
+
+    assert exit_info.value.code == 2
+    assert "task" in capsys.readouterr().err
+
+
+def test_task_prints_the_reply_and_exits_without_reading_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id: ScriptedModel(["hello"])
+    )
+    monkeypatch.setattr("builtins.input", pytest.fail)
+
+    code = cli.main(
+        ["--workspace", str(tmp_path), "--model", "some/model", "say hello"]
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == "hello\n"
+
+
+def test_ctrl_c_while_waiting_for_input_exits_with_130(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
     def interrupt(prompt: str = "") -> str:
@@ -42,6 +78,26 @@ def test_ctrl_c_exits_with_130(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("builtins.input", interrupt)
 
     assert cli.main(["--workspace", str(tmp_path), "--model", "some/model"]) == 130
+
+
+def test_ctrl_c_stops_a_streaming_reply_straight_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    slow_reply = StreamingModel(
+        messages=iter([AIMessage("one two three four five six seven eight")]),
+        streaming=True,
+        delay_seconds=0.5,
+    )
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id: slow_reply)
+    key_press = threading.Timer(0.3, _thread.interrupt_main)
+    started = time.monotonic()
+
+    key_press.start()
+    code = cli.main(["--workspace", str(tmp_path), "--model", "some/model", "talk"])
+
+    assert code == 130
+    assert time.monotonic() - started < 2  # the full reply takes about 8 seconds
 
 
 def test_piped_output_accepts_emoji():

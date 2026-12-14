@@ -1,10 +1,9 @@
 import pytest
-from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from mini_harness.agent.graph import build_agent
 from mini_harness.terminal.chat import chat, run_turn
-from tests.fakes import ScriptedModel
+from tests.fakes import ScriptedModel, StreamingModel
 
 
 def type_lines(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
@@ -25,7 +24,15 @@ def test_turn_prints_the_reply(capsys: pytest.CaptureFixture[str]):
 
     run_turn(agent, "hello")
 
-    assert "hi there" in capsys.readouterr().out
+    assert capsys.readouterr().out == "hi there\n"
+
+
+def test_whitespace_reply_is_reported(capsys: pytest.CaptureFixture[str]):
+    agent = build_agent(ScriptedModel(["  \n"]), "be brief")
+
+    run_turn(agent, "hello")
+
+    assert "(no reply)" in capsys.readouterr().out
 
 
 def test_empty_reply_is_reported(capsys: pytest.CaptureFixture[str]):
@@ -55,8 +62,23 @@ def test_chat_stops_at_end_of_input(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_streamed_reply_is_printed_once(capsys: pytest.CaptureFixture[str]):
-    model = GenericFakeChatModel(messages=iter([AIMessage("hello streaming world")]))
+    model = StreamingModel(
+        messages=iter([AIMessage("hello streaming world")]), streaming=True
+    )
 
     run_turn(build_agent(model, "be brief"), "hi")
 
     assert capsys.readouterr().out == "hello streaming world\n"
+
+
+def test_each_streamed_reply_is_printed_once(capsys: pytest.CaptureFixture[str]):
+    model = StreamingModel(
+        messages=iter([AIMessage("first answer"), AIMessage("second answer")]),
+        streaming=True,
+    )
+    agent = build_agent(model, "be brief")
+
+    run_turn(agent, "one")
+    run_turn(agent, "two")
+
+    assert capsys.readouterr().out == "first answer\nsecond answer\n"

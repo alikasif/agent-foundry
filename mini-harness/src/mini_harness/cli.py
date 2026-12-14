@@ -27,6 +27,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--model", required=True, help="OpenRouter model id")
     parser.add_argument("task", nargs="?", help="run this one task, then exit")
     args = parser.parse_args(argv)
+    if args.task is not None and not args.task.strip():
+        parser.error("task must not be blank")
     if not args.workspace.is_dir():
         parser.error(f"workspace folder not found: {args.workspace}")
     if not os.environ.get(API_KEY_VARIABLE):
@@ -39,7 +41,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     agent = build_agent(openrouter_model(args.model), system_prompt())
     try:
-        if args.task:
+        if args.task is not None:
             run_turn(agent, args.task)
         else:
             chat(agent)

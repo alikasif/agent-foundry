@@ -2,30 +2,33 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
-from mini_harness.terminal.render import Renderer
+from mini_harness.terminal.render import Renderer, TokenPrinter
 
-THREAD: RunnableConfig = {"configurable": {"thread_id": "chat"}}
+THREAD_ID = "chat"
 EXIT_WORD = "exit"
 
 
 def run_turn(agent: CompiledStateGraph, text: str) -> None:
     """Send one user message and print the reply as it streams in."""
     renderer = Renderer()
-    chunks = agent.stream(
+    config: RunnableConfig = {
+        "configurable": {"thread_id": THREAD_ID},
+        "callbacks": [TokenPrinter(renderer)],
+    }
+    # Not stream_mode "messages": it runs the model on a worker thread, and
+    # Ctrl+C then waits for the whole reply. Tokens come from the callback.
+    for chunk in agent.stream(
         {"messages": [HumanMessage(text)]},
-        THREAD,
-        stream_mode=["messages", "updates"],
+        config,
+        stream_mode="updates",
         version="v2",
-    )
-    for chunk in chunks:
-        if chunk["type"] == "messages":
-            message, _metadata = chunk["data"]
-            renderer.token(message.text)
-        elif chunk["type"] == "updates":
-            for update in chunk["data"].values():
-                for message in update["messages"]:
-                    if isinstance(message, AIMessage):
-                        renderer.model_done(message)
+    ):
+        if chunk["type"] != "updates":
+            continue
+        for update in chunk["data"].values():
+            for message in update["messages"]:
+                if isinstance(message, AIMessage):
+                    renderer.model_done(message)
     renderer.turn_done()
 
 
