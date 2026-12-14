@@ -152,6 +152,7 @@ def test_arguments_fail_validation():
     assert result.status == "error"
     assert result.tool_call_id == "call-1"
     assert "times" in result.text
+    assert "pydantic.dev" not in result.text
 
 
 def test_malformed_json_arguments():
@@ -197,6 +198,22 @@ def test_malformed_call_without_name_or_id_still_gets_a_result():
 
     [result] = tool_results(state)
     assert result.status == "error"
+
+
+def test_call_without_an_id_still_gets_a_result():
+    call_without_id = AIMessage(
+        "",
+        tool_calls=[
+            {"type": "tool_call", "name": "echo", "args": {"text": "hi"}, "id": None}
+        ],
+    )
+    agent = build_agent(ScriptedModel([call_without_id, "ok"]), TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    [result] = tool_results(state)
+    assert result.content == "hi"
+    assert result.status == "success"
 
 
 def test_valid_calls_get_results_before_malformed_ones():

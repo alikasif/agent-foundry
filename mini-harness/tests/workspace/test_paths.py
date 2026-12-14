@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -57,3 +58,22 @@ def test_error_does_not_leak_the_host_path(tmp_path: Path):
         Workspace(workspace).resolve("../x")
 
     assert str(tmp_path) not in str(error.value)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
+def test_resolve_rejects_a_junction_pointing_outside(tmp_path: Path):
+    import _winapi  # Windows only; a junction needs no special rights
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _winapi.CreateJunction(str(outside), str(workspace / "link"))
+
+    with pytest.raises(OutsideWorkspaceError):
+        Workspace(workspace).resolve("link/secret.txt")
+
+
+def test_resolve_rejects_a_null_character(tmp_path: Path):
+    with pytest.raises(OSError, match="null"):
+        Workspace(tmp_path).resolve("a\0b")

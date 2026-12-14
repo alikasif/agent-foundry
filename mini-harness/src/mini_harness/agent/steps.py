@@ -42,7 +42,9 @@ def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdat
 
 def run_call(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage:
     """Run one tool call. Failures the model can fix come back as error results."""
-    result = call_tool(call, tools)
+    # A streamed call can arrive without an id, and invoke only returns a
+    # ToolMessage when it has one.
+    result = call_tool({**call, "id": call["id"] or ""}, tools)
     result.content = shorten(result.text)
     return result
 
@@ -55,8 +57,16 @@ def call_tool(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage:
         return error_result(call["id"], call["name"], message)
     try:
         return tool.invoke(call)
-    except (ToolError, ValidationError) as error:
+    except ToolError as error:
         return error_result(call["id"], call["name"], str(error))
+    except ValidationError as error:
+        return error_result(call["id"], call["name"], describe(error))
+
+
+def describe(error: ValidationError) -> str:
+    """Name each bad argument and what is wrong with it, without pydantic's links."""
+    problems = (f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
+    return "invalid arguments: " + "; ".join(problems)
 
 
 def error_result(call_id: str | None, name: str | None, message: str) -> ToolMessage:

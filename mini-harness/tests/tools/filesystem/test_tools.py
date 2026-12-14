@@ -78,3 +78,9 @@ def test_error_messages_do_not_leak_host_paths(tmp_path: Path):
         tools_for(tmp_path)["read_file"].invoke({"path": "nothing.txt"})
 
     assert str(tmp_path) not in str(error.value)
+
+
+@pytest.mark.parametrize("tool_name", ["read_file", "list_files"])
+def test_a_path_with_a_null_character_is_a_tool_error(tmp_path: Path, tool_name: str):
+    with pytest.raises(ToolError, match="null"):
+        tools_for(tmp_path)[tool_name].invoke({"path": "a\0b"})

@@ -150,3 +150,54 @@ def test_the_agent_can_read_files_in_the_workspace(
     cli.main(["--workspace", str(tmp_path), "--model", "m", "read it"])
 
     assert "remember the milk" in capsys.readouterr().out
+
+
+def test_model_comes_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("MODEL", "env/model")
+    asked_for: list[str] = []
+
+    def fake_model(model_id: str, tools):
+        asked_for.append(model_id)
+        return ScriptedModel(["hello"])
+
+    monkeypatch.setattr(cli, "openrouter_model", fake_model)
+
+    cli.main(["--workspace", str(tmp_path), "say hello"])
+
+    assert asked_for == ["env/model"]
+
+
+def test_model_flag_wins_over_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("MODEL", "env/model")
+    asked_for: list[str] = []
+
+    def fake_model(model_id: str, tools):
+        asked_for.append(model_id)
+        return ScriptedModel(["hello"])
+
+    monkeypatch.setattr(cli, "openrouter_model", fake_model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "flag/model", "say hello"])
+
+    assert asked_for == ["flag/model"]
+
+
+def test_missing_model_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("MODEL", raising=False)
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--workspace", str(tmp_path), "say hello"])
+
+    assert exit_info.value.code == 2
+    error = capsys.readouterr().err
+    assert "--model" in error
+    assert "MODEL environment variable" in error

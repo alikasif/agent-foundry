@@ -14,8 +14,11 @@ class Workspace:
     def resolve(self, path: str) -> Path:
         """Return the real location of `path`, following symlinks.
 
-        Raises OutsideWorkspaceError if that location is not inside the workspace.
+        Raises OutsideWorkspaceError if that location is not inside the workspace,
+        and OSError if the path holds a null character (no file can have one).
         """
+        if "\0" in path:
+            raise OSError("path contains a null character")
         resolved = (self.root / path).resolve()
         if not resolved.is_relative_to(self.root):
             raise OutsideWorkspaceError("outside the workspace")

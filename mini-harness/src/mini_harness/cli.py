@@ -13,6 +13,7 @@ from mini_harness.tools.registry import ToolContext, build_tools
 from mini_harness.workspace.paths import Workspace
 
 API_KEY_VARIABLE = "OPENROUTER_API_KEY"
+MODEL_VARIABLE = "MODEL"
 CTRL_C_EXIT_CODE = 130
 
 
@@ -26,7 +27,11 @@ def use_utf8_output() -> None:
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="mini-harness")
     parser.add_argument("--workspace", type=Path, required=True)
-    parser.add_argument("--model", required=True, help="OpenRouter model id")
+    parser.add_argument(
+        "--model",
+        default=os.environ.get(MODEL_VARIABLE),
+        help=f"OpenRouter model id (default: ${MODEL_VARIABLE})",
+    )
     parser.add_argument(
         "--max-steps",
         type=int,
@@ -37,6 +42,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.task is not None and not args.task.strip():
         parser.error("task must not be blank")
+    if not args.model:
+        parser.error(f"give --model or set the {MODEL_VARIABLE} environment variable")
     if args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
     if not args.workspace.is_dir():
