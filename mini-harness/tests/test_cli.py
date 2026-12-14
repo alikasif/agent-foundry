@@ -15,7 +15,13 @@ from langchain_core.messages import AIMessage
 from mini_harness import cli
 from mini_harness.sandbox.base import CommandResult, Sandbox
 from mini_harness.sandbox.docker.container import SandboxStartError
-from tests.fakes import FakeSandbox, ScriptedModel, StreamingModel, call_tools
+from tests.fakes import (
+    FakeSandbox,
+    FakeSearch,
+    ScriptedModel,
+    StreamingModel,
+    call_tools,
+)
 
 
 @dataclass
@@ -48,6 +54,11 @@ def fake_docker(monkeypatch: pytest.MonkeyPatch) -> FakeDocker:
     return docker
 
 
+@pytest.fixture(autouse=True)
+def tavily_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "test-tavily-key")
+
+
 def test_missing_workspace_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
@@ -71,6 +82,19 @@ def test_missing_openrouter_key_is_rejected(
 
     assert exit_info.value.code == 2
     assert "OPENROUTER_API_KEY" in capsys.readouterr().err
+
+
+def test_missing_tavily_key_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("TAVILY_API_KEY")
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--workspace", str(tmp_path), "--model", "some/model"])
+
+    assert exit_info.value.code == 2
+    assert "TAVILY_API_KEY" in capsys.readouterr().err
 
 
 def test_blank_task_is_rejected(
@@ -368,3 +392,31 @@ def test_container_start_failure_exits_with_1_and_no_traceback(
     error = capsys.readouterr().err
     assert "pull access denied for x" in error
     assert "Traceback" not in error
+
+
+def test_the_agent_can_search_the_web(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    search = FakeSearch(
+        {
+            "results": [
+                {"title": "Python", "url": "https://python.org", "content": "3.14"}
+            ]
+        }
+    )
+    created_with: list[str] = []
+
+    def fake_client(api_key: str) -> FakeSearch:
+        created_with.append(api_key)
+        return search
+
+    monkeypatch.setattr(cli, "TavilyClient", fake_client)
+    model = ScriptedModel(
+        [call_tools(("web_search", {"query": "python release"})), "ok"]
+    )
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "look it up"])
+
+    assert created_with == ["test-tavily-key"]
+    assert search.searches == [("python release", 5)]
+    assert "https://python.org" in str(model.received[1][-1].content)

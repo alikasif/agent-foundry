@@ -8,13 +8,15 @@ dependencies = [
     "langchain-core>=1.9.4,<2",
     "langchain-openrouter>=0.3.0,<0.4",
     "pydantic>=2.7.4,<3",
+    "tavily-python>=0.8.5,<0.9",
+    "requests>=2.34.2",
 ]
 
 [project.scripts]
 mini-harness = "mini_harness.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "pyright", "ruff"]
+dev = ["pytest", "pyright", "ruff", "types-requests"]
 
 [build-system]
 requires = ["hatchling"]

@@ -7,5 +7,6 @@ def system_prompt(network: bool) -> str:
         "The bash tool runs commands in a Linux container where the workspace folder "
         "is /workspace, and every command starts there. "
         "cd and shell variables do not persist between commands; files do. "
-        f"The network is {network_state}."
+        f"The network is {network_state}, for bash only: "
+        "the web_search tool works either way."
     )

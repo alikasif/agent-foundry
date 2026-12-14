@@ -38,6 +38,26 @@ class FakeSandbox:
         return self.result
 
 
+class FakeSearch:
+    """A search client that returns the given response, or raises the given error.
+
+    Records the (query, max_results) of each search.
+    """
+
+    def __init__(
+        self, response: dict[str, Any] | None = None, error: Exception | None = None
+    ) -> None:
+        self.response = response if response is not None else {"results": []}
+        self.error = error
+        self.searches: list[tuple[str, int]] = []
+
+    def search(self, query: str, *, max_results: int) -> dict[str, Any]:
+        self.searches.append((query, max_results))
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
 class StreamingModel(GenericFakeChatModel):
     """A chat model that streams its reply word by word, pausing before each word.
 

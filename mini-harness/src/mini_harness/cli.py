@@ -5,6 +5,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from tavily import TavilyClient
+
 from mini_harness.agent.graph import build_agent
 from mini_harness.agent.prompt import system_prompt
 from mini_harness.model.openrouter import openrouter_model
@@ -14,6 +16,7 @@ from mini_harness.tools.registry import ToolContext, build_tools
 from mini_harness.workspace.paths import Workspace
 
 API_KEY_VARIABLE = "OPENROUTER_API_KEY"
+SEARCH_KEY_VARIABLE = "TAVILY_API_KEY"
 MODEL_VARIABLE = "MODEL"
 CTRL_C_EXIT_CODE = 130
 START_FAILED_EXIT_CODE = 1
@@ -62,6 +65,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         parser.error(f"workspace folder not found: {args.workspace}")
     if not os.environ.get(API_KEY_VARIABLE):
         parser.error(f"{API_KEY_VARIABLE} is not set")
+    if not os.environ.get(SEARCH_KEY_VARIABLE):
+        parser.error(f"{SEARCH_KEY_VARIABLE} is not set")
     return args
 
 
@@ -72,7 +77,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("Starting the container...", file=sys.stderr)
     try:
         with docker_sandbox(workspace.root, args.image, args.network) as sandbox:
-            tools = build_tools(ToolContext(workspace, sandbox))
+            search = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
+            # TavilyClient.search does match SearchClient, but its parameters are
+            # typed "str = None", which pyright rejects. Its code is not ours to fix.
+            context = ToolContext(workspace, sandbox, search)  # pyright: ignore[reportArgumentType]
+            tools = build_tools(context)
             agent = build_agent(
                 openrouter_model(args.model, tools),
                 tools,
