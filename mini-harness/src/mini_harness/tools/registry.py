@@ -1,0 +1,17 @@
+from dataclasses import dataclass
+
+from langchain_core.tools import BaseTool
+
+from mini_harness.tools.filesystem.tools import filesystem_tools
+from mini_harness.workspace.paths import Workspace
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    """Everything the tools need from the outside world."""
+
+    workspace: Workspace
+
+
+def build_tools(context: ToolContext) -> list[BaseTool]:
+    return filesystem_tools(context.workspace)

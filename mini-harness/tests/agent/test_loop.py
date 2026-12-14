@@ -1,8 +1,17 @@
-from langchain_core.messages import HumanMessage, SystemMessage
+import pytest
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import tool
 
 from mini_harness.agent.graph import build_agent
-from tests.fakes import ScriptedModel
+from mini_harness.agent.steps import shorten
+from mini_harness.tools.errors import ToolError
+from tests.fakes import ScriptedModel, call_tools
 
 CONFIG: RunnableConfig = {"configurable": {"thread_id": "test"}}
 
@@ -13,7 +22,7 @@ def ask(agent, text: str):
 
 def test_direct_answer_ends_turn():
     model = ScriptedModel(["hi"])
-    agent = build_agent(model, "be brief")
+    agent = build_agent(model, [], "be brief")
 
     state = ask(agent, "hello")
 
@@ -23,7 +32,7 @@ def test_direct_answer_ends_turn():
 
 def test_system_prompt_is_sent_first_and_not_stored():
     model = ScriptedModel(["hi"])
-    agent = build_agent(model, "be brief")
+    agent = build_agent(model, [], "be brief")
 
     state = ask(agent, "hello")
 
@@ -33,7 +42,7 @@ def test_system_prompt_is_sent_first_and_not_stored():
 
 def test_memory_across_turns():
     model = ScriptedModel(["first answer", "second answer"])
-    agent = build_agent(model, "be brief")
+    agent = build_agent(model, [], "be brief")
 
     ask(agent, "first question")
     ask(agent, "second question")
@@ -42,3 +51,241 @@ def test_memory_across_turns():
     assert "first question" in second_input
     assert "first answer" in second_input
     assert "second question" in second_input
+
+
+# --- tools ---
+
+
+@tool
+def echo(text: str) -> str:
+    """Return the text."""
+    return text
+
+
+@tool
+def fail() -> str:
+    """Always fails with an error the model should see."""
+    raise ToolError("it went wrong")
+
+
+@tool
+def repeat(text: str, times: int) -> str:
+    """Return the text several times."""
+    return text * times
+
+
+@tool
+def broken() -> str:
+    """Has a bug."""
+    return {}["missing"]
+
+
+@tool
+def flood() -> str:
+    """Return far too much text."""
+    return "start" + "x" * 50_000 + "end"
+
+
+TOOLS = [echo, fail, repeat, broken, flood]
+
+
+def tool_results(state) -> list[ToolMessage]:
+    return [m for m in state["messages"] if isinstance(m, ToolMessage)]
+
+
+def test_tool_result_goes_back_to_the_model():
+    model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "done"])
+    agent = build_agent(model, TOOLS, "be brief")
+
+    ask(agent, "go")
+
+    last_input = model.received[1][-1]
+    assert isinstance(last_input, ToolMessage)
+    assert last_input.content == "hi"
+    assert last_input.tool_call_id == "call-1"
+
+
+def test_calls_run_in_order():
+    model = ScriptedModel(
+        [call_tools(("echo", {"text": "first"}), ("echo", {"text": "second"})), "done"]
+    )
+    agent = build_agent(model, TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    assert [m.content for m in tool_results(state)] == ["first", "second"]
+    assert [m.tool_call_id for m in tool_results(state)] == ["call-1", "call-2"]
+
+
+def test_model_recovers_from_a_tool_error():
+    model = ScriptedModel([call_tools(("fail", {})), "sorry"])
+    agent = build_agent(model, TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    [result] = tool_results(state)
+    assert result.status == "error"
+    assert result.content == "it went wrong"
+    assert state["messages"][-1].content == "sorry"
+
+
+def test_unknown_tool():
+    model = ScriptedModel([call_tools(("nope", {})), "ok"])
+    agent = build_agent(model, TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    [result] = tool_results(state)
+    assert result.status == "error"
+    assert result.tool_call_id == "call-1"
+    assert "nope" in result.text
+    assert "echo" in result.text
+
+
+def test_arguments_fail_validation():
+    model = ScriptedModel([call_tools(("repeat", {"text": "a", "times": "x"})), "ok"])
+    agent = build_agent(model, TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    [result] = tool_results(state)
+    assert result.status == "error"
+    assert result.tool_call_id == "call-1"
+    assert "times" in result.text
+
+
+def test_malformed_json_arguments():
+    bad_call = AIMessage(
+        "",
+        invalid_tool_calls=[
+            {
+                "type": "invalid_tool_call",
+                "name": "echo",
+                "args": '{"text": ',
+                "id": "bad-1",
+                "error": "bad json",
+            }
+        ],
+    )
+    model = ScriptedModel([bad_call, "ok"])
+    agent = build_agent(model, TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    [result] = tool_results(state)
+    assert result.status == "error"
+    assert result.tool_call_id == "bad-1"
+    assert "JSON" in result.text
+
+
+def test_malformed_call_without_name_or_id_still_gets_a_result():
+    bad_call = AIMessage(
+        "",
+        invalid_tool_calls=[
+            {
+                "type": "invalid_tool_call",
+                "name": None,
+                "args": None,
+                "id": None,
+                "error": "bad",
+            }
+        ],
+    )
+    agent = build_agent(ScriptedModel([bad_call, "ok"]), TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    [result] = tool_results(state)
+    assert result.status == "error"
+
+
+def test_valid_calls_get_results_before_malformed_ones():
+    mixed = AIMessage(
+        "",
+        tool_calls=[
+            {"type": "tool_call", "name": "echo", "args": {"text": "a"}, "id": "ok-1"}
+        ],
+        invalid_tool_calls=[
+            {
+                "type": "invalid_tool_call",
+                "name": "echo",
+                "args": "{",
+                "id": "bad-1",
+                "error": "bad",
+            }
+        ],
+    )
+    agent = build_agent(ScriptedModel([mixed, "ok"]), TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    assert [m.tool_call_id for m in tool_results(state)] == ["ok-1", "bad-1"]
+
+
+def test_bug_in_a_tool_propagates():
+    model = ScriptedModel([call_tools(("broken", {})), "never reached"])
+    agent = build_agent(model, TOOLS, "be brief")
+
+    with pytest.raises(KeyError):
+        ask(agent, "go")
+
+
+def test_step_limit_stops_after_tool_results():
+    model = ScriptedModel([call_tools(("echo", {"text": "again"})) for _ in range(5)])
+    agent = build_agent(model, TOOLS, "be brief", max_steps=2)
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 2
+    assert isinstance(state["messages"][-1], ToolMessage)
+
+
+def test_step_limit_resets_each_message():
+    model = ScriptedModel(
+        [
+            call_tools(("echo", {"text": "a"})),
+            "first done",
+            call_tools(("echo", {"text": "b"})),
+            "second done",
+        ]
+    )
+    agent = build_agent(model, TOOLS, "be brief", max_steps=2)
+
+    ask(agent, "one")
+    state = ask(agent, "two")
+
+    assert state["messages"][-1].content == "second done"
+
+
+def test_recursion_limit_leaves_room_for_every_step():
+    agent = build_agent(ScriptedModel([]), TOOLS, "be brief", max_steps=30)
+
+    assert agent.config is not None
+    assert agent.config.get("recursion_limit") == 2 * 30 + 5
+
+
+def test_long_result_is_shortened():
+    model = ScriptedModel([call_tools(("flood", {})), "ok"])
+    agent = build_agent(model, TOOLS, "be brief")
+
+    state = ask(agent, "go")
+
+    [result] = tool_results(state)
+    assert 20_000 <= len(result.text) < 20_200
+    assert result.text.startswith("start")
+    assert result.text.endswith("end")
+    assert "cut" in result.text
+
+
+def test_shorten_leaves_short_text_alone():
+    assert shorten("short", limit=10) == "short"
+
+
+def test_shorten_cuts_the_middle_and_says_so():
+    text = "A" * 100 + "B" * 100
+
+    short = shorten(text, limit=40)
+
+    assert short.startswith("A" * 20)
+    assert short.endswith("B" * 20)
+    assert "160 characters cut" in short

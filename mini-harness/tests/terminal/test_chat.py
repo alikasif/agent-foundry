@@ -1,9 +1,10 @@
 import pytest
 from langchain_core.messages import AIMessage
+from langchain_core.tools import tool
 
 from mini_harness.agent.graph import build_agent
 from mini_harness.terminal.chat import chat, run_turn
-from tests.fakes import ScriptedModel, StreamingModel
+from tests.fakes import ScriptedModel, StreamingModel, call_tools
 
 
 def type_lines(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
@@ -20,7 +21,7 @@ def type_lines(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
 
 
 def test_turn_prints_the_reply(capsys: pytest.CaptureFixture[str]):
-    agent = build_agent(ScriptedModel(["hi there"]), "be brief")
+    agent = build_agent(ScriptedModel(["hi there"]), [], "be brief")
 
     run_turn(agent, "hello")
 
@@ -28,7 +29,7 @@ def test_turn_prints_the_reply(capsys: pytest.CaptureFixture[str]):
 
 
 def test_whitespace_reply_is_reported(capsys: pytest.CaptureFixture[str]):
-    agent = build_agent(ScriptedModel(["  \n"]), "be brief")
+    agent = build_agent(ScriptedModel(["  \n"]), [], "be brief")
 
     run_turn(agent, "hello")
 
@@ -36,7 +37,7 @@ def test_whitespace_reply_is_reported(capsys: pytest.CaptureFixture[str]):
 
 
 def test_empty_reply_is_reported(capsys: pytest.CaptureFixture[str]):
-    agent = build_agent(ScriptedModel([""]), "be brief")
+    agent = build_agent(ScriptedModel([""]), [], "be brief")
 
     run_turn(agent, "hello")
 
@@ -47,7 +48,7 @@ def test_chat_stops_on_exit(monkeypatch: pytest.MonkeyPatch):
     model = ScriptedModel(["hi"])
     type_lines(monkeypatch, ["hello", "exit", "never asked"])
 
-    chat(build_agent(model, "be brief"))
+    chat(build_agent(model, [], "be brief"))
 
     assert len(model.received) == 1
 
@@ -56,7 +57,7 @@ def test_chat_stops_at_end_of_input(monkeypatch: pytest.MonkeyPatch):
     model = ScriptedModel(["hi"])
     type_lines(monkeypatch, ["hello"])
 
-    chat(build_agent(model, "be brief"))
+    chat(build_agent(model, [], "be brief"))
 
     assert len(model.received) == 1
 
@@ -66,7 +67,7 @@ def test_streamed_reply_is_printed_once(capsys: pytest.CaptureFixture[str]):
         messages=iter([AIMessage("hello streaming world")]), streaming=True
     )
 
-    run_turn(build_agent(model, "be brief"), "hi")
+    run_turn(build_agent(model, [], "be brief"), "hi")
 
     assert capsys.readouterr().out == "hello streaming world\n"
 
@@ -76,9 +77,60 @@ def test_each_streamed_reply_is_printed_once(capsys: pytest.CaptureFixture[str])
         messages=iter([AIMessage("first answer"), AIMessage("second answer")]),
         streaming=True,
     )
-    agent = build_agent(model, "be brief")
+    agent = build_agent(model, [], "be brief")
 
     run_turn(agent, "one")
     run_turn(agent, "two")
 
     assert capsys.readouterr().out == "first answer\nsecond answer\n"
+
+
+@tool
+def echo(text: str) -> str:
+    """Return the text."""
+    return text
+
+
+def test_tool_steps_and_the_answer_are_printed(capsys: pytest.CaptureFixture[str]):
+    model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "all done"])
+
+    run_turn(build_agent(model, [echo], "be brief"), "go")
+
+    assert capsys.readouterr().out == (
+        "[step 1] echo  text=hi\n         hi\nall done\n"
+    )
+
+
+def test_a_reply_that_only_calls_tools_is_not_reported_as_empty(
+    capsys: pytest.CaptureFixture[str],
+):
+    model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "all done"])
+
+    run_turn(build_agent(model, [echo], "be brief"), "go")
+
+    assert "(no reply)" not in capsys.readouterr().out
+
+
+def test_failed_tool_calls_are_shown_as_errors(capsys: pytest.CaptureFixture[str]):
+    model = ScriptedModel([call_tools(("nope", {})), "ok"])
+
+    run_turn(build_agent(model, [echo], "be brief"), "go")
+
+    assert "error: " in capsys.readouterr().out
+
+
+def test_hitting_the_step_limit_is_announced(capsys: pytest.CaptureFixture[str]):
+    model = ScriptedModel([call_tools(("echo", {"text": "again"})) for _ in range(5)])
+    agent = build_agent(model, [echo], "be brief", max_steps=2)
+
+    run_turn(agent, "go")
+
+    assert "step limit reached" in capsys.readouterr().out
+
+
+def test_no_limit_notice_when_the_agent_answers(capsys: pytest.CaptureFixture[str]):
+    model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "all done"])
+
+    run_turn(build_agent(model, [echo], "be brief", max_steps=2), "go")
+
+    assert "step limit" not in capsys.readouterr().out

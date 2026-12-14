@@ -1,6 +1,14 @@
+from collections.abc import Sequence
+
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
 from langchain_openrouter import ChatOpenRouter
 
 
-def openrouter_model(model_id: str) -> ChatOpenRouter:
+def openrouter_model(
+    model_id: str, tools: Sequence[BaseTool]
+) -> Runnable[LanguageModelInput, AIMessage]:
     """Reads OPENROUTER_API_KEY from the environment. Streams so tokens print live."""
-    return ChatOpenRouter(model=model_id, streaming=True)
+    return ChatOpenRouter(model=model_id, streaming=True).bind_tools(tools)

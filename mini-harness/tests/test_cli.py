@@ -10,7 +10,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from mini_harness import cli
-from tests.fakes import ScriptedModel, StreamingModel
+from tests.fakes import ScriptedModel, StreamingModel, call_tools
 
 
 def test_missing_workspace_is_rejected(
@@ -55,7 +55,7 @@ def test_task_prints_the_reply_and_exits_without_reading_input(
 ):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setattr(
-        cli, "openrouter_model", lambda model_id: ScriptedModel(["hello"])
+        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
     )
     monkeypatch.setattr("builtins.input", pytest.fail)
 
@@ -89,7 +89,7 @@ def test_ctrl_c_stops_a_streaming_reply_straight_away(
         streaming=True,
         delay_seconds=0.5,
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id: slow_reply)
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: slow_reply)
     key_press = threading.Timer(0.3, _thread.interrupt_main)
     started = time.monotonic()
 
@@ -110,3 +110,43 @@ def test_piped_output_accepts_emoji():
 
     assert result.returncode == 0, result.stderr.decode()
     assert result.stdout.decode("utf-8").strip() == "\U0001f600"
+
+
+def test_max_steps_below_one_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(
+            ["--workspace", str(tmp_path), "--model", "m", "--max-steps", "0", "hi"]
+        )
+
+    assert exit_info.value.code == 2
+    assert "--max-steps" in capsys.readouterr().err
+
+
+def test_max_steps_limits_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    endless = ScriptedModel([call_tools(("list_files", {})) for _ in range(5)])
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: endless)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--max-steps", "2", "look"])
+
+    assert len(endless.received) == 2
+    assert "step limit reached" in capsys.readouterr().out
+
+
+def test_the_agent_can_read_files_in_the_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    (tmp_path / "notes.txt").write_text("remember the milk")
+    model = ScriptedModel([call_tools(("read_file", {"path": "notes.txt"})), "done"])
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "read it"])
+
+    assert "remember the milk" in capsys.readouterr().out

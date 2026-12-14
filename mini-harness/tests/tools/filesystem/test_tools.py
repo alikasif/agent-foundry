@@ -1,0 +1,80 @@
+from pathlib import Path
+
+import pytest
+from langchain_core.tools import BaseTool
+
+from mini_harness.tools.errors import ToolError
+from mini_harness.tools.filesystem.tools import filesystem_tools
+from mini_harness.workspace.paths import Workspace
+
+
+def tools_for(folder: Path) -> dict[str, BaseTool]:
+    return {tool.name: tool for tool in filesystem_tools(Workspace(folder))}
+
+
+def test_read_file(tmp_path: Path):
+    (tmp_path / "notes.txt").write_text("hello\nworld", encoding="utf-8")
+
+    assert tools_for(tmp_path)["read_file"].invoke({"path": "notes.txt"}) == (
+        "hello\nworld"
+    )
+
+
+def test_list_files_marks_folders(tmp_path: Path):
+    (tmp_path / "b.txt").write_text("")
+    (tmp_path / "a").mkdir()
+
+    assert tools_for(tmp_path)["list_files"].invoke({}) == "a/\nb.txt"
+
+
+def test_list_files_says_so_when_the_folder_is_empty(tmp_path: Path):
+    assert tools_for(tmp_path)["list_files"].invoke({}) == "(empty folder)"
+
+
+def test_list_files_in_a_subfolder(tmp_path: Path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.txt").write_text("")
+
+    assert tools_for(tmp_path)["list_files"].invoke({"path": "docs"}) == "a.txt"
+
+
+def test_missing_file_is_a_tool_error(tmp_path: Path):
+    with pytest.raises(ToolError, match="nothing.txt"):
+        tools_for(tmp_path)["read_file"].invoke({"path": "nothing.txt"})
+
+
+def test_reading_a_folder_is_a_tool_error(tmp_path: Path):
+    (tmp_path / "docs").mkdir()
+
+    with pytest.raises(ToolError, match="docs"):
+        tools_for(tmp_path)["read_file"].invoke({"path": "docs"})
+
+
+def test_reading_a_binary_file_is_a_tool_error(tmp_path: Path):
+    (tmp_path / "image.bin").write_bytes(b"\xff\xfe\x00\x80")
+
+    with pytest.raises(ToolError, match="image.bin"):
+        tools_for(tmp_path)["read_file"].invoke({"path": "image.bin"})
+
+
+def test_listing_a_missing_folder_is_a_tool_error(tmp_path: Path):
+    with pytest.raises(ToolError, match="nowhere"):
+        tools_for(tmp_path)["list_files"].invoke({"path": "nowhere"})
+
+
+def test_reading_outside_the_workspace_is_a_tool_error(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (tmp_path / "secret.txt").write_text("secret")
+
+    with pytest.raises(ToolError, match="secret.txt") as error:
+        tools_for(workspace)["read_file"].invoke({"path": "../secret.txt"})
+
+    assert str(tmp_path) not in str(error.value)
+
+
+def test_error_messages_do_not_leak_host_paths(tmp_path: Path):
+    with pytest.raises(ToolError) as error:
+        tools_for(tmp_path)["read_file"].invoke({"path": "nothing.txt"})
+
+    assert str(tmp_path) not in str(error.value)

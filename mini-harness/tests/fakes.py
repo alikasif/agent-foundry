@@ -9,15 +9,19 @@ from langchain_core.outputs import ChatGenerationChunk
 
 
 class ScriptedModel:
-    """A model that returns the given replies in order and records what it was sent."""
+    """A model that returns the given replies in order and records what it was sent.
 
-    def __init__(self, replies: list[str]) -> None:
+    A reply is text, or a ready-made message when the test needs tool calls.
+    """
+
+    def __init__(self, replies: list[str | AIMessage]) -> None:
         self._replies = list(replies)
         self.received: list[list[BaseMessage]] = []
 
     def invoke(self, messages: list[BaseMessage], /) -> AIMessage:
         self.received.append(list(messages))
-        return AIMessage(content=self._replies.pop(0))
+        reply = self._replies.pop(0)
+        return AIMessage(reply) if isinstance(reply, str) else reply
 
 
 class StreamingModel(GenericFakeChatModel):
@@ -40,3 +44,14 @@ class StreamingModel(GenericFakeChatModel):
         for chunk in super()._stream(messages, stop, run_manager, **kwargs):
             time.sleep(self.delay_seconds)
             yield chunk
+
+
+def call_tools(*calls: tuple[str, dict[str, Any]]) -> AIMessage:
+    """A model reply that asks for the given (tool name, arguments) calls."""
+    return AIMessage(
+        "",
+        tool_calls=[
+            {"type": "tool_call", "name": name, "args": args, "id": f"call-{index}"}
+            for index, (name, args) in enumerate(calls, start=1)
+        ],
+    )
