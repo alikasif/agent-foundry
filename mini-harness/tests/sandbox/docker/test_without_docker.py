@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,14 @@ from mini_harness.sandbox.docker.container import (
 NO_CURRENT_FOLDER = "NoDefaultCurrentDirectoryInExePath"
 
 
+@pytest.fixture(autouse=True)
+def restore_search_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """find_docker sets this variable; start each test without it, and let
+    monkeypatch put it back to how it was afterwards."""
+    monkeypatch.setenv(NO_CURRENT_FOLDER, "")
+    monkeypatch.delenv(NO_CURRENT_FOLDER)
+
+
 def test_missing_docker_program_is_a_start_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -25,11 +34,15 @@ def test_missing_docker_program_is_a_start_error(
         pass
 
 
-@pytest.mark.skipif(
+WINDOWS_ONLY = pytest.mark.skipif(
     sys.platform != "win32", reason="only Windows looks in the current folder first"
 )
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize("first_entry", ["", ".", '"."'])
 def test_docker_in_the_current_folder_is_not_used(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first_entry: str
 ):
     current = tmp_path / "current"
     on_path = tmp_path / "on_path"
@@ -37,13 +50,21 @@ def test_docker_in_the_current_folder_is_not_used(
         folder.mkdir()
         (folder / "docker.exe").write_bytes(b"")
     monkeypatch.chdir(current)
-    monkeypatch.setenv("PATH", str(on_path))
-    # find_docker sets this variable; the setenv/delenv pair makes monkeypatch put
-    # it back to "not set" afterwards, so other tests are not affected.
-    monkeypatch.setenv(NO_CURRENT_FOLDER, "")
-    monkeypatch.delenv(NO_CURRENT_FOLDER)
+    monkeypatch.setenv("PATH", f"{first_entry}{os.pathsep}{on_path}")
 
     assert Path(find_docker()) == on_path / "docker.exe"
+
+
+@WINDOWS_ONLY
+def test_path_without_an_absolute_folder_finds_no_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "docker.exe").write_bytes(b"")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", ".")
+
+    with pytest.raises(SandboxStartError, match="docker"):
+        find_docker()
 
 
 def test_unencodable_command_is_rejected_before_docker_runs():

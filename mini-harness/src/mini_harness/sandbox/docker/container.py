@@ -21,7 +21,7 @@ TIMEOUT_EXIT_CODES = (124, 137)  # `timeout` ran out, or it had to kill the comm
 # child that ignored the stop signal) before the next command runs. Without it, a
 # leftover process could keep the disk full. It spares this script and PID 1.
 RUN_SCRIPT = """\
-rm -rf /output/*
+find /output -mindepth 1 -delete
 cat >/output/command || exit 1
 timeout -k 2 "$1" bash /output/command >/output/result 2>&1 </dev/null
 code=$?
@@ -68,10 +68,16 @@ def find_docker() -> str:
 
     Windows looks in the current folder before PATH, and the current folder may be
     the workspace, where a command could plant its own docker.exe and have it run
-    on the host. This variable makes the search skip the current folder.
+    on the host. This variable makes the search skip the current folder, and only
+    the absolute PATH entries are searched, since a blank or "." entry means the
+    current folder too.
     """
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
-    docker = shutil.which("docker")
+    entries = (
+        entry.strip('"') for entry in os.environ.get("PATH", "").split(os.pathsep)
+    )
+    absolute_entries = [entry for entry in entries if os.path.isabs(entry)]
+    docker = shutil.which("docker", path=os.pathsep.join(absolute_entries))
     if docker is None:
         raise SandboxStartError(
             "the docker program was not found; is Docker installed?"

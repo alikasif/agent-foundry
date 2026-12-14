@@ -121,6 +121,14 @@ def test_leftover_background_process_is_gone_when_the_next_command_runs(
     assert "sleep 4321" not in running_commands(sandbox)
 
 
+def test_big_hidden_file_does_not_break_the_next_command(sandbox: DockerSandbox):
+    sandbox.run("yes | head -c 20000000 > /output/.big", 20)
+
+    result = sandbox.run("echo next", 20)
+
+    assert (result.exit_code, result.output) == (0, "next\n")
+
+
 def test_workspace_path_with_a_comma_is_mounted(tmp_path: Path):
     folder = tmp_path / "a,b"
     folder.mkdir()
