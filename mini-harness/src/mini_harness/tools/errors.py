@@ -13,6 +13,8 @@ def file_errors(path: str) -> Iterator[None]:
         yield
     except UnicodeDecodeError as error:
         raise ToolError(f"{path}: not a UTF-8 text file") from error
+    except UnicodeEncodeError as error:
+        raise ToolError(f"{path}: text cannot be encoded as UTF-8") from error
     except OSError as error:
         reason = error.strerror or str(error)
         raise ToolError(f"{path}: {reason}") from error

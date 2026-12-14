@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from langchain_core.tools import BaseTool
 
+from mini_harness.tools.file_edit.tool import edit_file_tool
 from mini_harness.tools.filesystem.tools import filesystem_tools
 from mini_harness.workspace.paths import Workspace
 
@@ -14,4 +15,4 @@ class ToolContext:
 
 
 def build_tools(context: ToolContext) -> list[BaseTool]:
-    return filesystem_tools(context.workspace)
+    return [*filesystem_tools(context.workspace), edit_file_tool(context.workspace)]

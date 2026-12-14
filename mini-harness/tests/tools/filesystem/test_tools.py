@@ -84,3 +84,60 @@ def test_error_messages_do_not_leak_host_paths(tmp_path: Path):
 def test_a_path_with_a_null_character_is_a_tool_error(tmp_path: Path, tool_name: str):
     with pytest.raises(ToolError, match="null"):
         tools_for(tmp_path)[tool_name].invoke({"path": "a\0b"})
+
+
+def test_write_creates_folders_and_uses_unix_newlines(tmp_path: Path):
+    result = tools_for(tmp_path)["write_file"].invoke(
+        {"path": "docs/new/a.txt", "content": "one\r\ntwo\n"}
+    )
+
+    assert result == "Wrote 2 lines to docs/new/a.txt"
+    assert (tmp_path / "docs" / "new" / "a.txt").read_bytes() == b"one\ntwo\n"
+
+
+@pytest.mark.parametrize("content, lines", [("a\nb\n", 2), ("a\nb", 2), ("", 0)])
+def test_write_counts_lines_of_text(tmp_path: Path, content: str, lines: int):
+    result = tools_for(tmp_path)["write_file"].invoke(
+        {"path": "a.txt", "content": content}
+    )
+
+    assert result == f"Wrote {lines} lines to a.txt"
+
+
+def test_write_replaces_an_existing_file(tmp_path: Path):
+    (tmp_path / "a.txt").write_text("old old old")
+
+    tools_for(tmp_path)["write_file"].invoke({"path": "a.txt", "content": "new"})
+
+    assert (tmp_path / "a.txt").read_bytes() == b"new"
+
+
+def test_write_outside_workspace_is_tool_error(tmp_path: Path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(ToolError, match="escape.txt") as error:
+        tools_for(workspace)["write_file"].invoke(
+            {"path": "../escape.txt", "content": "x"}
+        )
+
+    assert not (tmp_path / "escape.txt").exists()
+    assert str(tmp_path) not in str(error.value)
+
+
+def test_write_to_a_folder_is_a_tool_error(tmp_path: Path):
+    (tmp_path / "docs").mkdir()
+
+    with pytest.raises(ToolError, match="docs"):
+        tools_for(tmp_path)["write_file"].invoke({"path": "docs", "content": "x"})
+
+
+def test_write_text_that_cannot_be_encoded_keeps_the_old_file(tmp_path: Path):
+    (tmp_path / "a.txt").write_text("keep me")
+
+    with pytest.raises(ToolError, match="a.txt"):
+        tools_for(tmp_path)["write_file"].invoke(
+            {"path": "a.txt", "content": "bad \ud800"}
+        )
+
+    assert (tmp_path / "a.txt").read_text() == "keep me"
