@@ -95,7 +95,7 @@ def test_edit_that_cannot_be_encoded_leaves_the_file_unchanged(tmp_path: Path):
 def test_edit_a_folder_is_a_tool_error(tmp_path: Path):
     (tmp_path / "docs").mkdir()
 
-    with pytest.raises(ToolError, match="docs: is a folder"):
+    with pytest.raises(ToolError, match="docs: is a folder, not a file; list_files"):
         edit(tmp_path, "docs", "a", "b")
 
 

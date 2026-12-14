@@ -24,4 +24,6 @@ def file_errors(path: str) -> Iterator[None]:
 def refuse_folder(target: Path, path: str) -> None:
     """Raise a ToolError if `target` is a folder (Windows says "Permission denied")."""
     if target.is_dir():
-        raise ToolError(f"{path}: is a folder, not a file")
+        raise ToolError(
+            f"{path}: is a folder, not a file; list_files shows what is in it"
+        )

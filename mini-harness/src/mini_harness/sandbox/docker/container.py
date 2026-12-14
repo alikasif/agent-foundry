@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import time
@@ -16,15 +17,21 @@ TIMEOUT_EXIT_CODES = (124, 137)  # `timeout` ran out, or it had to kill the comm
 # first: that caps endless output at 10 MB and keeps background processes from
 # holding the pipe open, so `docker exec` can return. The command arrives on stdin
 # because Windows rejects command lines over about 32,000 characters.
+# `kill -9 -1` stops every process the command left behind (background jobs, or a
+# child that ignored the stop signal) before the next command runs. Without it, a
+# leftover process could keep the disk full. It spares this script and PID 1.
 RUN_SCRIPT = """\
-dir=$(mktemp -d -p /output)
-cat >"$dir/command"
-timeout -k 2 "$1" bash "$dir/command" >"$dir/output" 2>&1 </dev/null
+rm -rf /output/*
+cat >/output/command || exit 1
+timeout -k 2 "$1" bash /output/command >/output/result 2>&1 </dev/null
 code=$?
-cat "$dir/output"
-rm -r "$dir"
+kill -9 -1
+cat /output/result
 exit $code
 """
+
+# PID 1 must be a bash that survives `kill -9 -1` and also reaps finished orphans.
+IDLE_COMMAND = ["bash", "-c", "while true; do sleep infinity; done"]
 
 
 class SandboxStartError(RuntimeError):
@@ -34,13 +41,14 @@ class SandboxStartError(RuntimeError):
 @dataclass(frozen=True)
 class DockerSandbox:
     container: str
+    docker: str  # full path of the docker program
 
     def run(self, command: str, timeout: int) -> CommandResult:
         started = time.monotonic()
         done = subprocess.run(
-            ["docker", "exec", "-i", self.container, "bash", "-c", RUN_SCRIPT]
+            [self.docker, "exec", "-i", self.container, "bash", "-c", RUN_SCRIPT]
             + ["bash", str(timeout)],
-            input=command.encode("utf-8", errors="replace"),
+            input=command.encode("utf-8"),
             capture_output=True,
             check=False,
         )
@@ -55,35 +63,50 @@ class DockerSandbox:
         return CommandResult(done.returncode, output, timed_out)
 
 
+def find_docker() -> str:
+    """Return the full path of the docker program, or raise SandboxStartError.
+
+    Windows looks in the current folder before PATH, and the current folder may be
+    the workspace, where a command could plant its own docker.exe and have it run
+    on the host. This variable makes the search skip the current folder.
+    """
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+    docker = shutil.which("docker")
+    if docker is None:
+        raise SandboxStartError(
+            "the docker program was not found; is Docker installed?"
+        )
+    return docker
+
+
 @contextmanager
 def docker_sandbox(
     workspace: Path, image: str, network: bool
 ) -> Iterator[DockerSandbox]:
     """Run a container with `workspace` mounted at /workspace; remove it on exit."""
-    if shutil.which("docker") is None:
-        raise SandboxStartError(
-            "the docker program was not found; is Docker installed?"
-        )
+    docker = find_docker()
     name = f"mini-harness-{uuid.uuid4().hex[:8]}"
     try:
-        start_container(name, workspace, image, network)
-        yield DockerSandbox(name)
+        start_container(docker, name, workspace, image, network)
+        yield DockerSandbox(name, docker)
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+        subprocess.run([docker, "rm", "-f", name], capture_output=True, check=False)
 
 
-def start_container(name: str, workspace: Path, image: str, network: bool) -> None:
+def start_container(
+    docker: str, name: str, workspace: Path, image: str, network: bool
+) -> None:
     command = [
-        "docker", "run", "--detach", "--rm", "--init",
+        docker, "run", "--detach", "--rm",
         "--name", name, "--label", LABEL,
         "--memory", "1g", "--cpus", "2", "--pids-limit", "256",
         "--tmpfs", "/output:size=10m",
-        "--mount", f"type=bind,source={workspace},target=/workspace",
+        "--mount", f'type=bind,"source={workspace}",target=/workspace',
         "--workdir", "/workspace",
     ]  # fmt: skip
     if not network:
         command += ["--network", "none"]
-    command += [image, "sleep", "infinity"]
+    command += [image, *IDLE_COMMAND]
     started = subprocess.run(
         command,
         capture_output=True,

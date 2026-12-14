@@ -293,6 +293,23 @@ def test_the_agent_can_run_bash(
     assert "fizz" in capsys.readouterr().out
 
 
+def test_start_up_message_goes_to_stderr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
+    )
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    captured = capsys.readouterr()
+    assert "Starting the container..." in captured.err
+    assert captured.out == "hello\n"
+
+
 def test_container_is_removed_after_a_normal_exit(
     tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ):

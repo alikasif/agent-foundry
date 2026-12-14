@@ -23,6 +23,11 @@ def sandbox(tmp_path: Path) -> Iterator[DockerSandbox]:
         yield running
 
 
+def running_commands(sandbox: DockerSandbox) -> str:
+    list_them = "for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' <$f; echo; done"
+    return sandbox.run(list_them, 20).output
+
+
 def container_exists(name: str) -> bool:
     listed = subprocess.run(
         ["docker", "ps", "-a", "--quiet", "--filter", f"name=^{name}$"],
@@ -70,7 +75,7 @@ def test_timeout_kills_command(sandbox: DockerSandbox, command: str):
 def test_endless_output_is_capped(sandbox: DockerSandbox):
     result = sandbox.run("yes", 20)
 
-    assert len(result.output.encode()) <= TEN_MB
+    assert 1_000_000 < len(result.output.encode()) <= TEN_MB
     assert sandbox.run("echo still works", 20).output == "still works\n"
 
 
@@ -89,6 +94,44 @@ def test_background_process_does_not_block(sandbox: DockerSandbox):
     assert time.monotonic() - started < 5
 
 
+def test_noisy_background_writer_does_not_break_the_next_command(
+    sandbox: DockerSandbox,
+):
+    # Unlike plain `yes`, this loop does not stop when the disk is full.
+    sandbox.run("(while true; do yes | head -c 1000000; done) & echo started", 20)
+
+    result = sandbox.run("echo next; exit 7", 20)
+
+    assert (result.exit_code, result.output) == (7, "next\n")
+
+
+def test_child_that_ignores_the_stop_signal_is_gone_after_a_timeout(
+    sandbox: DockerSandbox,
+):
+    sandbox.run("(trap '' TERM; exec sleep 4321) & wait", 2)
+
+    assert "sleep 4321" not in running_commands(sandbox)
+
+
+def test_leftover_background_process_is_gone_when_the_next_command_runs(
+    sandbox: DockerSandbox,
+):
+    sandbox.run("sleep 4321 & echo started", 20)
+
+    assert "sleep 4321" not in running_commands(sandbox)
+
+
+def test_workspace_path_with_a_comma_is_mounted(tmp_path: Path):
+    folder = tmp_path / "a,b"
+    folder.mkdir()
+    (folder / "note.txt").write_text("hi")
+
+    with docker_sandbox(folder, IMAGE, network=False) as commas:
+        output = commas.run("cat note.txt", 20).output
+
+    assert output == "hi"
+
+
 def test_no_network_by_default(sandbox: DockerSandbox):
     result = sandbox.run(
         "python -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\"", 20
@@ -104,12 +147,14 @@ def test_network_is_available_when_asked_for(tmp_path: Path):
     assert "eth0" in result.output
 
 
-def test_host_keys_are_not_visible(
-    sandbox: DockerSandbox, monkeypatch: pytest.MonkeyPatch
-):
+def test_host_keys_are_not_visible(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-key-value")
 
-    assert "dummy-key-value" not in sandbox.run("env", 20).output
+    with docker_sandbox(tmp_path, IMAGE, network=False) as keyed:
+        output = keyed.run("env", 20).output
+
+    assert "PATH=" in output
+    assert "dummy-key-value" not in output
 
 
 def test_container_is_removed_after_exit(tmp_path: Path):

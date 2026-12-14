@@ -69,6 +69,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     use_utf8_output()
     args = parse_args(argv)
     workspace = Workspace(args.workspace)
+    print("Starting the container...", file=sys.stderr)
     try:
         with docker_sandbox(workspace.root, args.image, args.network) as sandbox:
             tools = build_tools(ToolContext(workspace, sandbox))

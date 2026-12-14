@@ -46,7 +46,7 @@ def test_missing_file_is_a_tool_error(tmp_path: Path):
 def test_reading_a_folder_is_a_tool_error(tmp_path: Path):
     (tmp_path / "docs").mkdir()
 
-    with pytest.raises(ToolError, match="docs: is a folder"):
+    with pytest.raises(ToolError, match="docs: is a folder, not a file; list_files"):
         tools_for(tmp_path)["read_file"].invoke({"path": "docs"})
 
 
@@ -128,7 +128,7 @@ def test_write_outside_workspace_is_tool_error(tmp_path: Path):
 def test_write_to_a_folder_is_a_tool_error(tmp_path: Path):
     (tmp_path / "docs").mkdir()
 
-    with pytest.raises(ToolError, match="docs: is a folder"):
+    with pytest.raises(ToolError, match="docs: is a folder, not a file; list_files"):
         tools_for(tmp_path)["write_file"].invoke({"path": "docs", "content": "x"})
 
 
