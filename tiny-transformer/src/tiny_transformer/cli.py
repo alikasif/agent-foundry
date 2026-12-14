@@ -2,7 +2,10 @@
 
 import argparse
 import io
+import socket
 import sys
+import threading
+import webbrowser
 from pathlib import Path
 from typing import NoReturn
 
@@ -63,8 +66,51 @@ def demo(args: argparse.Namespace) -> None:
         print()  # leave the terminal on a fresh line, and say nothing else
 
 
+def port_number(text: str) -> int:
+    """An argparse type: a whole number from 1 to 65535."""
+    try:
+        number = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not 1 <= number <= 65535:
+        raise argparse.ArgumentTypeError("the port must be from 1 to 65535")
+    return number
+
+
+def pick_port(wanted: int) -> int:
+    """`wanted` if it is free on 127.0.0.1, else any free port."""
+    for port in (wanted, 0):  # port 0 asks the system for a free one
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return probe.getsockname()[1]
+    raise OSError("no free port on 127.0.0.1")
+
+
+def serve(args: argparse.Namespace) -> None:
+    """Run the interactive page on this computer only."""
+    if not args.checkpoint.exists():
+        fail(f"no trained weights at {args.checkpoint}. Run `uv run tiny train` first.")
+    # Imported here so that `tiny demo` does not pay for loading the web server.
+    import uvicorn
+
+    from tiny_transformer.web.app import create_app
+
+    model, tokenizer = load_checkpoint(args.checkpoint)
+    port = pick_port(args.port)
+    url = f"http://127.0.0.1:{port}"
+    if port != args.port:
+        print(f"Port {args.port} is busy, using {port} instead.")
+    print(f"Tiny Transformer is at {url}  (Ctrl+C to stop)")
+    if not args.no_open:
+        threading.Timer(1.0, webbrowser.open, [url]).start()
+    uvicorn.run(create_app(model, tokenizer), host="127.0.0.1", port=port)
+
+
 def main(argv: list[str] | None = None) -> None:
-    """Read the command line and run `train` or `demo`."""
+    """Read the command line and run `train`, `demo` or `serve`."""
     use_utf8_output()
     parser = argparse.ArgumentParser(prog="tiny", description="A very small GPT.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -99,6 +145,26 @@ def main(argv: list[str] | None = None) -> None:
         help="the weights to load (default: %(default)s)",
     )
 
+    serve_command = commands.add_parser(
+        "serve", help="open the interactive page in your browser"
+    )
+    serve_command.add_argument(
+        "--port",
+        type=port_number,
+        default=8000,
+        help="the port to listen on; a free one is used if it is busy "
+        "(default: %(default)s)",
+    )
+    serve_command.add_argument(
+        "--no-open", action="store_true", help="do not open the browser"
+    )
+    serve_command.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=DEFAULT_CHECKPOINT,
+        help="the weights to load (default: %(default)s)",
+    )
+
     args = parser.parse_args(argv)
     if args.command == "train":
         model, tokenizer = train(report=print_loss)
@@ -106,3 +172,5 @@ def main(argv: list[str] | None = None) -> None:
         print(f"saved to {args.checkpoint}")
     elif args.command == "demo":
         demo(args)
+    elif args.command == "serve":
+        serve(args)

@@ -100,3 +100,27 @@ def test_trace_records_the_last_token_guesses():
     assert torch.allclose(trace.scores, scores[0, -1])
     last_guess = probabilities(trace.scores)
     assert torch.allclose(trace.blocks[-1].guess_after_block, last_guess, atol=1e-6)
+
+
+def test_trace_new_field_shapes():
+    model = make_model()
+    trace = Trace()
+    model(make_ids()[:, :5], trace=trace)  # 5 tokens
+    for block in trace.blocks:
+        assert block.attention_added.shape == (5, 32)
+        assert block.pattern_strengths.shape == (5, 128)
+        assert block.guesses_after_attention.shape == (5, VOCAB)
+        assert block.guesses_after_block.shape == (5, VOCAB)
+        for guesses in (block.guesses_after_attention, block.guesses_after_block):
+            assert torch.allclose(guesses.sum(dim=-1), torch.ones(5), atol=1e-5)
+
+
+def test_last_row_of_guesses_equals_last_token_guess():
+    model = make_model()
+    trace = Trace()
+    model(make_ids(), trace=trace)
+    for block in trace.blocks:
+        assert torch.allclose(block.guesses_after_block[-1], block.guess_after_block)
+        assert torch.allclose(
+            block.guesses_after_attention[-1], block.guess_after_attention
+        )

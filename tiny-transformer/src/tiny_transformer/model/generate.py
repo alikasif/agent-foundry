@@ -11,13 +11,15 @@ The KV cache is what makes going around again cheap:
 Both give the same answer. Only the amount of work differs.
 """
 
+import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 from torch import Tensor
 
 from tiny_transformer.model.gpt import BlockCache, TinyGPT, probabilities
+from tiny_transformer.model.switches import Switches
 
 END_ID = 0
 """The id of the end-of-text token. When the model picks it, the answer is over."""
@@ -38,6 +40,20 @@ def pick_random(probs: Tensor, generator: torch.Generator) -> int:
     return int(drawn.item())
 
 
+def with_temperature(scores: Tensor, temperature: float) -> Tensor:
+    """Turn scores into probabilities, after dividing them by the temperature.
+
+    Below 1 the likely words get likelier (sharper); above 1 the odds even out.
+    At exactly 1 this is the same as `probabilities`.
+    """
+    if not math.isfinite(temperature) or temperature <= 0:
+        raise ValueError("temperature must be above 0")
+    # Shift first, then divide: a tiny temperature would overflow `scores / T`.
+    shifted = scores - scores.max()  # (vocab,) the biggest score is now 0
+    scaled = torch.where(shifted == 0, shifted, shifted / temperature)  # (vocab,)
+    return probabilities(scaled)
+
+
 @dataclass(frozen=True)
 class GeneratedToken:
     """One word of the answer, and what it cost to find it."""
@@ -49,6 +65,8 @@ class GeneratedToken:
     """How many tokens the cache holds after this pass. 0 without the cache."""
     cache_bytes: int
     """How much memory those keys and values take. 0 without the cache."""
+    probs: Tensor = field(compare=False)
+    """(vocab,) the probabilities this pick was made from."""
 
 
 def cache_size(cache: list[BlockCache]) -> tuple[int, int]:
@@ -67,11 +85,15 @@ def generate(
     ids: list[int],
     pick: Callable[[Tensor], int] = pick_top,
     use_cache: bool = True,
+    temperature: float = 1.0,
+    switches: Switches | None = None,
+    max_words: int | None = None,
 ) -> list[GeneratedToken]:
     """Continue the prompt `ids`, one token at a time.
 
-    Stops after the end token (id 0), or when the prompt plus the answer fills the
-    context. The end token is part of the answer.
+    Stops after the end token (id 0), after `max_words` words, or when the prompt
+    plus the answer fills the context. The end token is part of the answer.
+    `temperature` and `switches` are passed on unchanged to every pass.
     """
     text = list(ids)  # the prompt, then each word as it is picked
     answer: list[GeneratedToken] = []
@@ -79,16 +101,18 @@ def generate(
 
     with torch.no_grad():
         while len(text) < model.config.context:
+            if max_words is not None and len(answer) >= max_words:
+                break
             if cache is None:
                 feed = text  # the first pass, or no cache: the whole text
             else:
                 feed = text[-1:]  # with a cache: only the newest token
             feed_ids = torch.tensor([feed])  # (batch=1, tokens)
 
-            scores, new_cache = model(feed_ids, cache=cache)
+            scores, new_cache = model(feed_ids, cache=cache, switches=switches)
             # scores is (batch, tokens, vocab); the last token's row says what is next
             last_scores = scores[0, -1]  # (vocab,)
-            probs = probabilities(last_scores)  # (vocab,)
+            probs = with_temperature(last_scores, temperature)  # (vocab,)
             token_id = pick(probs)
 
             cached_tokens = 0
@@ -104,6 +128,7 @@ def generate(
                     probability=float(probs[token_id].item()),
                     cached_tokens=cached_tokens,
                     cache_bytes=cache_bytes,
+                    probs=probs,
                 )
             )
 
