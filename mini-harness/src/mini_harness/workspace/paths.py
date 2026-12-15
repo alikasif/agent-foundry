@@ -40,4 +40,12 @@ class Workspace:
 
 
 def has_git_part(path: Path) -> bool:
-    return any(part.casefold() == ".git" for part in path.parts)
+    return any(is_git_name(part) for part in path.parts)
+
+
+def is_git_name(part: str) -> bool:
+    """Whether Windows would treat this name as `.git`, on any platform.
+
+    Windows drops trailing dots and spaces and a `:stream` suffix, and ignores case.
+    """
+    return part.split(":")[0].rstrip(". ").casefold() == ".git"

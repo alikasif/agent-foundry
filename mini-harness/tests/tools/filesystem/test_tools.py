@@ -171,3 +171,13 @@ def test_the_git_folder_is_off_limits_and_the_model_is_told_so(
         tools_for(tmp_path)[tool_name].invoke(arguments)
 
     assert (tmp_path / ".git" / "config").read_text() == "original"
+
+
+@pytest.mark.parametrize("path", [".git.", ".git ", "new/.git./config"])
+def test_write_file_cannot_create_a_git_folder_by_a_windows_spelling(
+    tmp_path: Path, path: str
+):
+    with pytest.raises(ToolError, match=r"\.git is off limits"):
+        tools_for(tmp_path)["write_file"].invoke({"path": path, "content": "x"})
+
+    assert list(tmp_path.iterdir()) == []

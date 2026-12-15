@@ -116,7 +116,22 @@ def test_resolve_refuses_a_git_folder(path: str, tmp_path: Path):
         Workspace(tmp_path).resolve(path)
 
 
-@pytest.mark.parametrize("path", [".gitignore", "x.git", "sub/.github/x", "my.git/x"])
+@pytest.mark.parametrize(
+    "path", [".git.", ".git ", ".git::$DATA", "new/.git./config", ".Git. . "]
+)
+def test_resolve_refuses_windows_spellings_of_git_even_when_there_is_no_git(
+    path: str, tmp_path: Path
+):
+    """Windows ignores the trailing dots and spaces and the stream name, so these
+    would create a real `.git`. With no `.git` yet, resolve() returns the name as
+    given, so only the check on the given path catches them."""
+    with pytest.raises(GitFolderError):
+        Workspace(tmp_path).resolve(path)
+
+
+@pytest.mark.parametrize(
+    "path", [".gitignore", "x.git", "sub/.github/x", "my.git/x", "...x"]
+)
 def test_resolve_allows_names_that_only_look_like_git(path: str, tmp_path: Path):
     assert Workspace(tmp_path).resolve(path) == (tmp_path / path).resolve()
 
