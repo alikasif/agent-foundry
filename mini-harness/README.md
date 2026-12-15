@@ -34,6 +34,7 @@ uv sync
 uv run --env-file .env mini-harness --workspace path/to/folder
 ```
 
+The folder must not contain a `.git` anywhere inside it (see Risks and limits).
 This starts a chat. Type a message, and type `exit` (or end the input) to leave.
 Ctrl+C stops the current reply and exits. To run one task and exit, add it at
 the end:
@@ -121,17 +122,20 @@ uv run ruff check          # lint
 
 - There are no approval prompts. The agent can change or delete anything inside
   the workspace, so point it at a scratch folder or a copy.
-- The agent cannot change `.git`. The file tools refuse any path with a `.git`
-  part, and the container mounts `.git` read-only. This matters because git runs
-  what `.git/config` and `.git/hooks` name on your machine (`core.fsmonitor` is
-  one way). `git status`, `git log` and `git diff` work inside the container,
-  but `git commit`, `git add` and `git checkout` do not. Commit from your own
-  shell.
-- That protection has gaps. `bash` can create a `.git` in a workspace that has
-  none, or a nested one in a subfolder. A `.git` that is a pointer file (a
-  worktree or submodule) is protected, but the repository it points to is not
-  mounted, so the agent cannot reach it. Check any `.git` the agent made before
-  running git there.
+- mini-harness refuses to start when the workspace holds a `.git` at any depth
+  (a folder or a pointer file, any case). It exits with an error that names the
+  path it found, and starts no container. The reason: git runs what
+  `.git/config` and `.git/hooks` name on your machine (`core.fsmonitor` is one
+  way), and the agent's commands could change or delete those. Use a folder
+  without `.git`, or a copy of the project with `.git` removed. It also refuses
+  to start if a folder cannot be read, because it could not check it.
+  Links and junctions are not followed, so a repository they point to outside
+  the workspace is not looked for, and the container cannot reach it either.
+- The file tools also refuse any path with a `.git` part, including Windows
+  spellings such as `.git.` and `.git::$DATA`.
+- The check runs once, at start-up. `bash` can create a `.git` during a session
+  (for example with `git init`). Look for one before you run git in the
+  workspace, because the agent could have set up `core.fsmonitor` or a hook in it.
 - Any file the agent reads is sent to the model provider. Keep secrets out of
   the workspace.
 - `web_search` queries leave your machine even when `--network` is off, so a

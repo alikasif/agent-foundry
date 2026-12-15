@@ -328,6 +328,55 @@ def test_container_is_removed_after_ctrl_c(
     assert not fake_docker.running
 
 
+def test_a_workspace_with_git_is_refused_before_the_container_starts(
+    tmp_path: Path, fake_docker: FakeDocker, capsys: pytest.CaptureFixture[str]
+):
+    (tmp_path / "sub" / ".git").mkdir(parents=True)
+
+    code = cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert code == 1
+    assert fake_docker.starts == []
+    error = capsys.readouterr().err
+    assert error.splitlines() == [
+        f"mini-harness: the workspace contains a git repository: {tmp_path / 'sub' / '.git'}",
+        "The agent's commands could change or delete it, so mini-harness won't start here.",
+        "Use a folder without .git, or a copy of the project with .git removed.",
+    ]
+
+
+@pytest.mark.usefixtures("models_asked_for")
+def test_a_workspace_with_only_git_lookalikes_starts(
+    tmp_path: Path, fake_docker: FakeDocker
+):
+    (tmp_path / ".gitignore").write_text("")
+    (tmp_path / ".github").mkdir()
+
+    assert cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"]) == 0
+    assert len(fake_docker.starts) == 1
+
+
+def test_a_workspace_that_cannot_be_checked_for_git_is_refused(
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    def cannot_read(root: Path) -> Path | None:
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(cli, "find_git", cannot_read)
+
+    code = cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert code == 1
+    assert fake_docker.starts == []
+    error = capsys.readouterr().err
+    assert "could not check the workspace for .git" in error
+    assert "access denied" in error
+    assert "Traceback" not in error
+
+
 def test_container_start_failure_exits_with_1_and_no_traceback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 
@@ -49,3 +50,28 @@ def is_git_name(part: str) -> bool:
     Windows drops trailing dots and spaces and a `:stream` suffix, and ignores case.
     """
     return part.split(":")[0].rstrip(". ").casefold() == ".git"
+
+
+def find_git(root: Path) -> Path | None:
+    """Return the first `.git` (folder or pointer file) under `root`, or None.
+
+    Links and junctions are not followed, so a repository outside is not found.
+    A folder that cannot be read raises OSError: it must not pass as clean.
+    """
+    for folder, folder_names, file_names in os.walk(root, onerror=raise_error):
+        for name in (*folder_names, *file_names):
+            if is_git_name(name):
+                return Path(folder, name)
+        # os.walk follows junctions on Windows, so they are dropped here.
+        folder_names[:] = [
+            name for name in folder_names if not is_link(Path(folder, name))
+        ]
+    return None
+
+
+def is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def raise_error(error: OSError) -> None:
+    raise error
