@@ -434,6 +434,37 @@ def test_lone_surrogates_in_a_reply_and_its_results_are_not_stored():
     assert state["messages"][-1].content == "fine \ufffd"
 
 
+def test_lone_surrogates_in_reasoning_and_metadata_are_not_stored():
+    dirty = AIMessage(
+        "answer",
+        additional_kwargs={
+            "reasoning_content": "thinking \ud800",
+            "reasoning_details": [
+                {
+                    "type": "reasoning.text",
+                    "text": "a\udc00",
+                    "extra": {"k\ud800": ["\ud83d"]},
+                }
+            ],
+        },
+        response_metadata={
+            **finished_with("stop"),
+            "logprobs": {"content": [{"token": "\ud800", "top_logprobs": []}]},
+        },
+    )
+    agent = build_agent(ScriptedModel([dirty]), [], "be brief")
+
+    state = ask(agent, "go")
+
+    assert_stored_as_valid_utf8(state)
+    reply = state["messages"][-1]
+    assert reply.additional_kwargs["reasoning_content"] == "thinking \ufffd"
+    [detail] = reply.additional_kwargs["reasoning_details"]
+    assert detail["text"] == "a\ufffd"
+    assert detail["extra"] == {"k\ufffd": ["\ufffd"]}
+    assert reply.response_metadata["logprobs"]["content"][0]["token"] == "\ufffd"
+
+
 def test_bug_in_a_tool_propagates():
     model = ScriptedModel([call_tools(("broken", {})), "never reached"])
     agent = build_agent(model, TOOLS, "be brief")

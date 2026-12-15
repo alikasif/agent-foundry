@@ -56,8 +56,14 @@ def fill_in_missing_call_fields(reply: AIMessage) -> None:
 
 
 def clean_reply(reply: AIMessage) -> None:
-    """Replace lone surrogates in the text and calls, which cannot be stored or sent."""
+    """Replace lone surrogates in everything the provider may have put in a reply.
+
+    Left in, they can crash the checkpointer (as dict keys) or make the provider
+    reject the history. Reasoning is sent back with the reply, so it is cleaned too.
+    """
     reply.content = clean_nested(reply.content)
+    reply.additional_kwargs = clean_nested(reply.additional_kwargs)
+    reply.response_metadata = clean_nested(reply.response_metadata)
     reply.tool_calls = clean_nested(reply.tool_calls)
     reply.invalid_tool_calls = clean_nested(reply.invalid_tool_calls)
 
