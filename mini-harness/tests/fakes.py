@@ -1,0 +1,91 @@
+import time
+from collections.abc import Iterator
+from typing import Any
+
+from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.language_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGenerationChunk
+
+from mini_harness.sandbox.base import CommandResult
+
+
+class ScriptedModel:
+    """A model that returns the given replies in order and records what it was sent.
+
+    A reply is text, or a ready-made message when the test needs tool calls.
+    """
+
+    def __init__(self, replies: list[str | AIMessage]) -> None:
+        self._replies = list(replies)
+        self.received: list[list[BaseMessage]] = []
+
+    def invoke(self, messages: list[BaseMessage], /) -> AIMessage:
+        self.received.append(list(messages))
+        reply = self._replies.pop(0)
+        return AIMessage(reply) if isinstance(reply, str) else reply
+
+
+class FakeSandbox:
+    """A sandbox that returns the given result and records the commands it was sent."""
+
+    def __init__(self, result: CommandResult) -> None:
+        self.result = result
+        self.commands: list[tuple[str, int]] = []
+
+    def run(self, command: str, timeout: int) -> CommandResult:
+        self.commands.append((command, timeout))
+        return self.result
+
+
+class FakeSearch:
+    """A search client that returns the given response, or raises the given error.
+
+    Records the (query, max_results) of each search.
+    """
+
+    def __init__(
+        self, response: dict[str, Any] | None = None, error: Exception | None = None
+    ) -> None:
+        self.response = response if response is not None else {"results": []}
+        self.error = error
+        self.searches: list[tuple[str, int]] = []
+
+    def search(self, query: str, *, max_results: int) -> dict[str, Any]:
+        self.searches.append((query, max_results))
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
+class StreamingModel(GenericFakeChatModel):
+    """A chat model that streams its reply word by word, pausing before each word.
+
+    Build it with `streaming=True`: the model only streams inside `invoke` when
+    that is passed explicitly, as it is for the real OpenRouter model.
+    """
+
+    streaming: bool = True
+    delay_seconds: float = 0.0
+
+    def _stream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> Iterator[ChatGenerationChunk]:
+        for chunk in super()._stream(messages, stop, run_manager, **kwargs):
+            time.sleep(self.delay_seconds)
+            yield chunk
+
+
+def call_tools(*calls: tuple[str, dict[str, Any]]) -> AIMessage:
+    """A model reply that asks for the given (tool name, arguments) calls."""
+    return AIMessage(
+        "",
+        tool_calls=[
+            {"type": "tool_call", "name": name, "args": args, "id": f"call-{index}"}
+            for index, (name, args) in enumerate(calls, start=1)
+        ],
+    )
