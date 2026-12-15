@@ -14,7 +14,7 @@ from mini_harness.sandbox.docker.container import SandboxStartError, docker_sand
 from mini_harness.terminal.chat import chat, run_turn
 from mini_harness.tools.registry import ToolContext, build_tools
 from mini_harness.tools.web_search.tool import SearchClient
-from mini_harness.workspace.paths import Workspace, find_git
+from mini_harness.workspace.paths import Workspace, find_git, has_git_part
 
 API_KEY_VARIABLE = "OPENROUTER_API_KEY"
 SEARCH_KEY_VARIABLE = "TAVILY_API_KEY"
@@ -25,6 +25,10 @@ GIT_FOUND = """\
 mini-harness: the workspace contains a git repository: {git}
 The agent's commands could change or delete it, so mini-harness won't start here.
 Use a folder without .git, or a copy of the project with .git removed."""
+INSIDE_GIT = """\
+mini-harness: the workspace is inside a .git folder: {root}
+The agent's commands could change or delete the repository, so mini-harness won't start here.
+Use a folder outside .git."""
 
 
 def use_utf8_output() -> None:
@@ -93,6 +97,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def git_problem(workspace: Workspace) -> str | None:
     """Why the workspace cannot be used because of `.git`, or None if it can."""
+    if has_git_part(workspace.root):
+        return INSIDE_GIT.format(root=workspace.root)
     try:
         git = find_git(workspace.root)
     except OSError as error:
@@ -105,11 +111,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     strip_api_keys()
     args = parse_args(argv)
     workspace = Workspace(args.workspace)
-    if problem := git_problem(workspace):
-        print(problem, file=sys.stderr)
-        return START_FAILED_EXIT_CODE
-    print("Starting the container...", file=sys.stderr)
     try:
+        if problem := git_problem(workspace):
+            print(problem, file=sys.stderr)
+            return START_FAILED_EXIT_CODE
+        print("Starting the container...", file=sys.stderr)
         with docker_sandbox(workspace.root, args.image, args.network) as sandbox:
             # TavilyClient.search does match SearchClient, but its parameters are
             # typed "str = None", which pyright rejects. Its code is not ours to fix.
