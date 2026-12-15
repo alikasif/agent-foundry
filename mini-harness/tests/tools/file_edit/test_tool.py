@@ -108,3 +108,13 @@ def test_replace_once_refuses_overlapping_matches():
 
     with pytest.raises(ToolError, match="2 matches"):
         replace_once(text, "}\n}\n", "X")
+
+
+def test_editing_the_git_folder_is_refused_and_the_model_is_told_so(tmp_path: Path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("original")
+
+    with pytest.raises(ToolError, match=r"\.git is off limits"):
+        edit(tmp_path, ".git/config", "original", "changed")
+
+    assert (tmp_path / ".git" / "config").read_text() == "original"

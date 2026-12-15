@@ -15,7 +15,7 @@ from mini_harness.agent.steps import shorten
 from mini_harness.tools.errors import ToolError
 from mini_harness.tools.filesystem.tools import filesystem_tools
 from mini_harness.workspace.paths import Workspace
-from tests.fakes import ScriptedModel, call_tools
+from tests.fakes import ScriptedModel, call_tools, finished_with
 
 CONFIG: RunnableConfig = {"configurable": {"thread_id": "test"}}
 
@@ -171,6 +171,7 @@ def test_malformed_json_arguments():
                 "error": "bad json",
             }
         ],
+        response_metadata=finished_with("tool_calls"),
     )
     model = ScriptedModel([bad_call, "ok"])
     agent = build_agent(model, TOOLS, "be brief")
@@ -200,6 +201,7 @@ def test_calls_without_an_id_get_distinct_ids_that_their_results_share():
             {"type": "tool_call", "name": "echo", "args": {"text": t}, "id": None}
             for t in ("a", "b")
         ],
+        response_metadata=finished_with("tool_calls"),
     )
     agent = build_agent(ScriptedModel([without_ids, "ok"]), TOOLS, "be brief")
 
@@ -224,6 +226,7 @@ def test_malformed_call_without_name_or_id_gets_both_and_a_result():
                 "error": "bad",
             }
         ],
+        response_metadata=finished_with("tool_calls"),
     )
     agent = build_agent(ScriptedModel([bad_call, "ok"]), TOOLS, "be brief")
 
@@ -252,6 +255,7 @@ def test_valid_calls_get_results_before_malformed_ones():
                 "error": "bad",
             }
         ],
+        response_metadata=finished_with("tool_calls"),
     )
     agent = build_agent(ScriptedModel([mixed, "ok"]), TOOLS, "be brief")
 
@@ -296,6 +300,169 @@ def test_calls_in_a_reply_cut_off_by_the_output_limit_are_not_run(tmp_path: Path
         assert result.status == "error"
         assert "cut off" in result.text
         assert "nothing was run" in result.text
+
+
+def write_calls_reply(finish_reason: str | None) -> AIMessage:
+    """A reply asking for a valid write and a malformed one, ended for this reason."""
+    return AIMessage(
+        "",
+        tool_calls=[
+            {
+                "type": "tool_call",
+                "name": "write_file",
+                "args": {"path": "new.txt", "content": "text"},
+                "id": "ok-1",
+            }
+        ],
+        invalid_tool_calls=[
+            {
+                "type": "invalid_tool_call",
+                "name": "write_file",
+                "args": '{"path": "other.txt", "con',
+                "id": "bad-1",
+                "error": "bad",
+            }
+        ],
+        response_metadata={} if finish_reason is None else finished_with(finish_reason),
+    )
+
+
+@pytest.mark.parametrize("reason", [None, "error", "content_filter", "mystery"])
+def test_calls_in_a_reply_that_ended_unexpectedly_are_not_run(
+    reason: str | None, tmp_path: Path
+):
+    model = ScriptedModel([write_calls_reply(reason), "ok"])
+    agent = build_agent(model, filesystem_tools(Workspace(tmp_path)), "be brief")
+
+    state = ask(agent, "go")
+
+    assert list(tmp_path.iterdir()) == []
+    results = tool_results(state)
+    assert [m.tool_call_id for m in results] == ["ok-1", "bad-1"]
+    for result in results:
+        assert result.status == "error"
+        assert f"finish reason: {reason}" in result.text
+        assert "nothing was run" in result.text
+
+
+def test_calls_in_a_reply_that_ended_with_stop_are_run(tmp_path: Path):
+    model = ScriptedModel([write_calls_reply("stop"), "ok"])
+    agent = build_agent(model, filesystem_tools(Workspace(tmp_path)), "be brief")
+
+    state = ask(agent, "go")
+
+    assert (tmp_path / "new.txt").read_text() == "text"
+    assert [m.status for m in tool_results(state)] == ["success", "error"]
+    assert "JSON" in tool_results(state)[1].text
+
+
+# --- lone surrogates ---
+
+
+@tool
+def lone_surrogate() -> str:
+    """Return text holding a lone surrogate."""
+    return "result \ud800 end"
+
+
+@tool
+def lone_surrogate_error() -> str:
+    """Fail with a message holding a lone surrogate."""
+    raise ToolError("failed \udc00 end")
+
+
+def strings_in(value) -> list[str]:
+    """Every string in a nested structure, dict keys included."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for item in value.items() for part in item for s in strings_in(part)]
+    if isinstance(value, list):
+        return [s for part in value for s in strings_in(part)]
+    return []
+
+
+def assert_stored_as_valid_utf8(state) -> None:
+    for message in state["messages"]:
+        for text in strings_in(message.model_dump()):
+            text.encode("utf-8")  # strict: raises on a lone surrogate
+
+
+def test_lone_surrogates_in_a_reply_and_its_results_are_not_stored():
+    dirty = AIMessage(
+        [{"type": "text", "text": "thinking \ud800"}],
+        tool_calls=[
+            {
+                "type": "tool_call",
+                "name": "echo",
+                "args": {"text": "a\ud800", "extra": {"k\udc00": ["b\ud83d"]}},
+                "id": "ok\ud800",
+            },
+            {"type": "tool_call", "name": "lone_surrogate", "args": {}, "id": "ok-2"},
+            {
+                "type": "tool_call",
+                "name": "lone_surrogate_error",
+                "args": {},
+                "id": "3",
+            },
+            {"type": "tool_call", "name": "nope\ud800", "args": {}, "id": "ok-4"},
+        ],
+        invalid_tool_calls=[
+            {
+                "type": "invalid_tool_call",
+                "name": "echo\ud800",
+                "args": '{"text": "\ud800',
+                "id": "bad\ud800",
+                "error": "bad \ud800",
+            }
+        ],
+        response_metadata=finished_with("tool_calls"),
+    )
+    tools = [echo, lone_surrogate, lone_surrogate_error]
+    agent = build_agent(ScriptedModel([dirty, "fine \ud800"]), tools, "be brief")
+
+    state = ask(agent, "go")
+
+    assert_stored_as_valid_utf8(state)
+    assert state["messages"][1].content[0]["text"] == "thinking \ufffd"
+    assert [m.text for m in tool_results(state)][:3] == [
+        "a\ufffd",
+        "result \ufffd end",
+        "failed \ufffd end",
+    ]
+    assert tool_results(state)[0].tool_call_id == "ok\ufffd"
+    assert state["messages"][-1].content == "fine \ufffd"
+
+
+def test_lone_surrogates_in_reasoning_and_metadata_are_not_stored():
+    dirty = AIMessage(
+        "answer",
+        additional_kwargs={
+            "reasoning_content": "thinking \ud800",
+            "reasoning_details": [
+                {
+                    "type": "reasoning.text",
+                    "text": "a\udc00",
+                    "extra": {"k\ud800": ["\ud83d"]},
+                }
+            ],
+        },
+        response_metadata={
+            **finished_with("stop"),
+            "logprobs": {"content": [{"token": "\ud800", "top_logprobs": []}]},
+        },
+    )
+    agent = build_agent(ScriptedModel([dirty]), [], "be brief")
+
+    state = ask(agent, "go")
+
+    assert_stored_as_valid_utf8(state)
+    reply = state["messages"][-1]
+    assert reply.additional_kwargs["reasoning_content"] == "thinking \ufffd"
+    [detail] = reply.additional_kwargs["reasoning_details"]
+    assert detail["text"] == "a\ufffd"
+    assert detail["extra"] == {"k\ufffd": ["\ufffd"]}
+    assert reply.response_metadata["logprobs"]["content"][0]["token"] == "\ufffd"
 
 
 def test_bug_in_a_tool_propagates():

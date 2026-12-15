@@ -59,9 +59,13 @@ def openrouter_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def models_asked_for(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The model ids cli.main asked for, with a model that just says hello."""
+    """The model ids cli.main asked for, with a model that just says hello.
+
+    Every test gets this, so none can build the real OpenRouter client, even when
+    the code under test is broken. A test that needs another model replaces it.
+    """
     asked_for: list[str] = []
 
     def fake_model(model_id: str, tools):
@@ -326,6 +330,117 @@ def test_container_is_removed_after_ctrl_c(
 
     assert cli.main(["--workspace", str(tmp_path), "--model", "m"]) == 130
     assert not fake_docker.running
+
+
+def test_a_workspace_with_git_is_refused_before_the_container_starts(
+    tmp_path: Path, fake_docker: FakeDocker, capsys: pytest.CaptureFixture[str]
+):
+    (tmp_path / "sub" / ".git").mkdir(parents=True)
+
+    code = cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert code == 1
+    assert fake_docker.starts == []
+    error = capsys.readouterr().err
+    assert error.splitlines() == [
+        f"mini-harness: the workspace contains a git repository: {tmp_path / 'sub' / '.git'}",
+        "The agent's commands could change or delete it, so mini-harness won't start here.",
+        "Use a folder without .git, or a copy of the project with .git removed.",
+    ]
+
+
+def run_in_git_folder(
+    workspace: Path, fake_docker: FakeDocker, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = cli.main(["--workspace", str(workspace), "--model", "m", "hi"])
+
+    assert code == 1
+    assert fake_docker.starts == []
+    error = capsys.readouterr().err
+    assert error.splitlines() == [
+        f"mini-harness: the workspace is inside a .git folder: {workspace.resolve()}",
+        "The agent's commands could change or delete the repository, so mini-harness won't start here.",
+        "Use a folder outside .git.",
+    ]
+
+
+@pytest.mark.parametrize("inside", [".git", ".GIT/hooks"])
+def test_a_workspace_inside_a_git_folder_is_refused(
+    inside: str,
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    capsys: pytest.CaptureFixture[str],
+):
+    workspace = tmp_path / inside
+    workspace.mkdir(parents=True)
+
+    run_in_git_folder(workspace, fake_docker, capsys)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
+def test_a_workspace_that_is_a_junction_to_a_git_folder_is_refused(
+    tmp_path: Path, fake_docker: FakeDocker, capsys: pytest.CaptureFixture[str]
+):
+    import _winapi  # Windows only; a junction needs no special rights
+
+    (tmp_path / ".git").mkdir()
+    _winapi.CreateJunction(str(tmp_path / ".git"), str(tmp_path / "link"))
+
+    run_in_git_folder(tmp_path / "link", fake_docker, capsys)
+
+
+@pytest.mark.parametrize("name", ["x.git", ".github"])
+def test_a_workspace_whose_name_only_looks_like_git_starts(
+    name: str, tmp_path: Path, fake_docker: FakeDocker
+):
+    workspace = tmp_path / name
+    workspace.mkdir()
+
+    assert cli.main(["--workspace", str(workspace), "--model", "m", "hi"]) == 0
+    assert len(fake_docker.starts) == 1
+
+
+def test_ctrl_c_while_looking_for_git_exits_with_130(
+    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    def interrupted(root: Path) -> Path | None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "find_git", interrupted)
+
+    assert cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"]) == 130
+    assert fake_docker.starts == []
+
+
+def test_a_workspace_with_only_git_lookalikes_starts(
+    tmp_path: Path, fake_docker: FakeDocker
+):
+    (tmp_path / ".gitignore").write_text("")
+    (tmp_path / ".github").mkdir()
+
+    assert cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"]) == 0
+    assert len(fake_docker.starts) == 1
+
+
+def test_a_workspace_that_cannot_be_checked_for_git_is_refused(
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    def cannot_read(root: Path) -> Path | None:
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(cli, "find_git", cannot_read)
+
+    code = cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert code == 1
+    assert fake_docker.starts == []
+    error = capsys.readouterr().err
+    assert "could not check the workspace for .git" in error
+    assert "access denied" in error
+    assert "Traceback" not in error
 
 
 def test_container_start_failure_exits_with_1_and_no_traceback(

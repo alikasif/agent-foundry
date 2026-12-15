@@ -80,6 +80,11 @@ class StreamingModel(GenericFakeChatModel):
             yield chunk
 
 
+def finished_with(reason: str) -> dict[str, Any]:
+    """The response metadata of a reply that the provider ended for this reason."""
+    return {"finish_reason": reason}
+
+
 def call_tools(*calls: tuple[str, dict[str, Any]]) -> AIMessage:
     """A model reply that asks for the given (tool name, arguments) calls."""
     return AIMessage(
@@ -88,4 +93,5 @@ def call_tools(*calls: tuple[str, dict[str, Any]]) -> AIMessage:
             {"type": "tool_call", "name": name, "args": args, "id": f"call-{index}"}
             for index, (name, args) in enumerate(calls, start=1)
         ],
+        response_metadata=finished_with("tool_calls"),
     )

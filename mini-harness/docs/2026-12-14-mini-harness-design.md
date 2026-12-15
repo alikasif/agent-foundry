@@ -162,7 +162,7 @@ Adding a task in quotes at the end runs it once and exits.
 
 ## 6. Risks to know about
 
-- ⚠️ There are no approval prompts. The agent can change or delete anything **inside** the workspace, so point it at a git repo or a scratch folder.
+- ⚠️ There are no approval prompts. The agent can change or delete anything **inside** the workspace, so point it at a scratch folder or a copy. It refuses to start in a folder that holds a `.git`.
 - ⚠️ Any file the agent reads is sent to the model provider. Keep secrets out of the workspace.
 - ⚠️ Code it writes is isolated only while it runs in the container. Review it before running it on your machine.
 - Long sessions can outgrow the model's context, because v1 has no compaction.

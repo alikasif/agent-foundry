@@ -34,6 +34,7 @@ uv sync
 uv run --env-file .env mini-harness --workspace path/to/folder
 ```
 
+The folder must not contain a `.git` anywhere inside it (see Risks and limits).
 This starts a chat. Type a message, and type `exit` (or end the input) to leave.
 Ctrl+C stops the current reply and exits. To run one task and exit, add it at
 the end:
@@ -121,10 +122,24 @@ uv run ruff check          # lint
 
 - There are no approval prompts. The agent can change or delete anything inside
   the workspace, so point it at a scratch folder or a copy.
-- A git repo is not a safe workspace as it stands. The agent can edit
-  `.git/config` and `.git/hooks`, and git runs what they name on your machine
-  the next time you use it there (`core.fsmonitor` is one way). Check those
-  files before running git in the workspace, or use a folder without `.git`.
+- mini-harness refuses to start when the workspace holds a `.git` at any depth
+  (a folder or a pointer file, any case), or when the workspace is itself
+  inside a `.git` folder. It exits with an error that names the
+  path it found, and starts no container. The reason: git runs what
+  `.git/config` and `.git/hooks` name on your machine (`core.fsmonitor` is one
+  way), and the agent's commands could change or delete those. Use a folder
+  without `.git`, or a copy of the project with `.git` removed. It also refuses
+  to start if a folder cannot be read, because it could not check it.
+  Links and junctions are not followed, so a repository they point to outside
+  the workspace is not looked for, and the container cannot reach it either.
+- The check misses a bare repository (a folder such as `x.git/`, with no `.git`
+  inside), and on Windows a repository in a folder whose name ends in a dot or a
+  space.
+- The file tools also refuse any path with a `.git` part, including Windows
+  spellings such as `.git.` and `.git::$DATA`.
+- The check runs once, at start-up. `bash` can create a `.git` during a session
+  (for example with `git init`). Look for one before you run git in the
+  workspace, because the agent could have set up `core.fsmonitor` or a hook in it.
 - Any file the agent reads is sent to the model provider. Keep secrets out of
   the workspace.
 - `web_search` queries leave your machine even when `--network` is off, so a
@@ -141,9 +156,10 @@ uv run ruff check          # lint
   clean-up, or closing the window, can leave it running. List it with
   `docker ps -a --filter label=mini-harness` and remove it with
   `docker rm -f NAME`.
-- A reply that the model's output limit cuts off is detected, and its tool calls
-  are not run. A provider that cuts a reply off without reporting that still gets
-  its half-written tool call run.
+- Tool calls run only when the reply's finish reason is `tool_calls` or `stop`.
+  A reply cut off by the output limit, or ended any other way, gets an error
+  result for each call instead. Only a provider that wrongly reports one of those
+  two reasons for an unfinished reply still gets its half-written call run.
 - In a file with mixed line endings (some `\n`, some `\r\n`), an `edit_file`
   that spans several lines fails with "found 0 matches" when the lines it
   matches end in a plain `\n`, instead of changing the wrong thing.

@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import uuid4
 
 from langchain_core.messages import (
@@ -15,6 +15,7 @@ from langchain_core.tools import BaseTool
 from langgraph.graph import MessagesState
 from pydantic import ValidationError
 
+from mini_harness.agent.text import clean_text
 from mini_harness.tools.errors import ToolError
 
 StateUpdate = dict[str, list[BaseMessage]]
@@ -23,6 +24,11 @@ CUT_OFF = (
     "your reply was cut off by the output limit, so nothing was run; "
     "send smaller pieces (for example, write a long file in several steps)"
 )
+ENDED_EARLY = (
+    "your reply ended unexpectedly (finish reason: {reason}), so nothing was run; "
+    "send the calls again"
+)
+RUNNABLE = {"tool_calls", "stop"}
 
 
 class Model(Protocol):
@@ -33,6 +39,7 @@ def model_step(state: MessagesState, model: Model, prompt: str) -> StateUpdate:
     """Ask the model for the next reply. The prompt is sent first but never stored."""
     reply = model.invoke([SystemMessage(prompt), *state["messages"]])
     fill_in_missing_call_fields(reply)
+    clean_reply(reply)
     return {"messages": [reply]}
 
 
@@ -48,14 +55,43 @@ def fill_in_missing_call_fields(reply: AIMessage) -> None:
         invalid_call["name"] = invalid_call["name"] or "unnamed"
 
 
+def clean_reply(reply: AIMessage) -> None:
+    """Replace lone surrogates in everything the provider may have put in a reply.
+
+    Left in, they can crash the checkpointer (as dict keys) or make the provider
+    reject the history. Reasoning is sent back with the reply, so it is cleaned too.
+    """
+    reply.content = clean_nested(reply.content)
+    reply.additional_kwargs = clean_nested(reply.additional_kwargs)
+    reply.response_metadata = clean_nested(reply.response_metadata)
+    reply.tool_calls = clean_nested(reply.tool_calls)
+    reply.invalid_tool_calls = clean_nested(reply.invalid_tool_calls)
+
+
+def clean_nested(value: Any) -> Any:
+    """Clean every string in nested lists and dicts, dict keys included."""
+    if isinstance(value, str):
+        return clean_text(value)
+    if isinstance(value, list):
+        return [clean_nested(item) for item in value]
+    if isinstance(value, dict):
+        return {clean_nested(key): clean_nested(item) for key, item in value.items()}
+    return value
+
+
 def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdate:
     """Answer every tool call in the last reply: valid ones in order, then malformed."""
     reply = state["messages"][-1]
     assert isinstance(reply, AIMessage)  # after_model only routes here after a reply
-    if reply.response_metadata.get("finish_reason") == "length":
-        # LangChain closes the unfinished JSON of a cut-off call, so it looks valid.
+    finish_reason = reply.response_metadata.get("finish_reason")
+    if finish_reason not in RUNNABLE:
+        # LangChain closes the unfinished JSON of a call that was cut off, so it
+        # looks valid. A reply that ended any other way may be unfinished too.
         calls = [*reply.tool_calls, *reply.invalid_tool_calls]
-        return {"messages": [error_result(call, CUT_OFF) for call in calls]}
+        text = CUT_OFF
+        if finish_reason != "length":
+            text = ENDED_EARLY.format(reason=finish_reason)
+        return {"messages": [error_result(call, text) for call in calls]}
     results = [run_call(call, tools) for call in reply.tool_calls]
     results += [
         error_result(call, "arguments were not valid JSON")
@@ -67,7 +103,7 @@ def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdat
 def run_call(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage:
     """Run one tool call. Failures the model can fix come back as error results."""
     result = call_tool(call, tools)
-    result.content = shorten(result.text)
+    result.content = shorten(clean_text(result.text))
     return result
 
 

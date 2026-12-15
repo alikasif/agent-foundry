@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -138,6 +139,28 @@ def test_workspace_path_with_a_comma_is_mounted(tmp_path: Path):
         output = commas.run("cat note.txt", 20).output
 
     assert output == "hi"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
+def test_a_junction_to_a_folder_outside_gives_the_container_no_access_to_it(
+    tmp_path: Path,
+):
+    import _winapi  # Windows only; a junction needs no special rights
+
+    outside = tmp_path / "outside"
+    (outside / ".git").mkdir(parents=True)
+    (outside / ".git" / "HEAD").write_text("ref: refs/heads/main")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    _winapi.CreateJunction(str(outside), str(workspace / "link"))
+
+    with docker_sandbox(workspace, IMAGE, network=False) as boxed:
+        read = boxed.run("cat link/.git/HEAD", 20)
+        written = boxed.run("echo x > link/.git/HEAD", 20)
+
+    assert read.exit_code != 0
+    assert written.exit_code != 0
+    assert (outside / ".git" / "HEAD").read_text() == "ref: refs/heads/main"
 
 
 def test_no_network_by_default(sandbox: DockerSandbox):
