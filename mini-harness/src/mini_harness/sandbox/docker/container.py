@@ -99,6 +99,20 @@ def docker_sandbox(
         subprocess.run([docker, "rm", "-f", name], capture_output=True, check=False)
 
 
+def git_mount(workspace: Path) -> list[str]:
+    """Return a read-only bind mount for <workspace>/.git, or [] when there is none.
+
+    The mount sits on top of the writable workspace mount, so a command can read
+    the repository but cannot change its config or hooks, which git runs on the
+    host. It also means `git commit`, `git add` and `git checkout` fail inside the
+    container.
+    """
+    git = workspace / ".git"
+    if not git.exists():
+        return []
+    return ["--mount", f'type=bind,"source={git}",target=/workspace/.git,readonly']
+
+
 def start_container(
     docker: str, name: str, workspace: Path, image: str, network: bool
 ) -> None:
@@ -108,6 +122,7 @@ def start_container(
         "--memory", "1g", "--cpus", "2", "--pids-limit", "256",
         "--tmpfs", "/output:size=10m",
         "--mount", f'type=bind,"source={workspace}",target=/workspace',
+        *git_mount(workspace),
         "--workdir", "/workspace",
     ]  # fmt: skip
     if not network:

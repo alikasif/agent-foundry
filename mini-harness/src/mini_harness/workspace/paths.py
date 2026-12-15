@@ -5,6 +5,10 @@ class OutsideWorkspaceError(OSError):
     """A path points outside the workspace folder."""
 
 
+class GitFolderError(OutsideWorkspaceError):
+    """A path leads into a `.git` folder, which the agent must not touch."""
+
+
 class Workspace:
     """The folder the agent may work in."""
 
@@ -15,7 +19,8 @@ class Workspace:
         """Return the real location of `path`, following symlinks.
 
         Raises OutsideWorkspaceError if the path has a drive or root, or if that
-        location is not inside the workspace, and OSError if the path holds a null
+        location is not inside the workspace, GitFolderError if the path, as given
+        or once resolved, has a `.git` part, and OSError if the path holds a null
         character (no file can have one).
         """
         if "\0" in path:
@@ -27,4 +32,12 @@ class Workspace:
         resolved = (self.root / path).resolve()
         if not resolved.is_relative_to(self.root):
             raise OutsideWorkspaceError("outside the workspace")
+        # Both forms are checked: a `.git` that is a link elsewhere in the
+        # workspace resolves to a path with no `.git` part.
+        if has_git_part(Path(path)) or has_git_part(resolved.relative_to(self.root)):
+            raise GitFolderError(".git is off limits")
         return resolved
+
+
+def has_git_part(path: Path) -> bool:
+    return any(part.casefold() == ".git" for part in path.parts)

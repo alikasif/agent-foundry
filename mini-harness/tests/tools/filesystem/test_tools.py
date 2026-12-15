@@ -151,3 +151,23 @@ def test_write_text_that_cannot_be_encoded_keeps_the_old_file(tmp_path: Path):
         )
 
     assert (tmp_path / "a.txt").read_text() == "keep me"
+
+
+@pytest.mark.parametrize(
+    "tool_name, arguments",
+    [
+        ("read_file", {"path": ".git/config"}),
+        ("write_file", {"path": ".git/config", "content": "x"}),
+        ("list_files", {"path": ".git"}),
+    ],
+)
+def test_the_git_folder_is_off_limits_and_the_model_is_told_so(
+    tmp_path: Path, tool_name: str, arguments: dict[str, str]
+):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("original")
+
+    with pytest.raises(ToolError, match=r"\.git is off limits"):
+        tools_for(tmp_path)[tool_name].invoke(arguments)
+
+    assert (tmp_path / ".git" / "config").read_text() == "original"

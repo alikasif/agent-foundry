@@ -121,10 +121,17 @@ uv run ruff check          # lint
 
 - There are no approval prompts. The agent can change or delete anything inside
   the workspace, so point it at a scratch folder or a copy.
-- A git repo is not a safe workspace as it stands. The agent can edit
-  `.git/config` and `.git/hooks`, and git runs what they name on your machine
-  the next time you use it there (`core.fsmonitor` is one way). Check those
-  files before running git in the workspace, or use a folder without `.git`.
+- The agent cannot change `.git`. The file tools refuse any path with a `.git`
+  part, and the container mounts `.git` read-only. This matters because git runs
+  what `.git/config` and `.git/hooks` name on your machine (`core.fsmonitor` is
+  one way). `git status`, `git log` and `git diff` work inside the container,
+  but `git commit`, `git add` and `git checkout` do not. Commit from your own
+  shell.
+- That protection has gaps. `bash` can create a `.git` in a workspace that has
+  none, or a nested one in a subfolder. A `.git` that is a pointer file (a
+  worktree or submodule) is protected, but the repository it points to is not
+  mounted, so the agent cannot reach it. Check any `.git` the agent made before
+  running git there.
 - Any file the agent reads is sent to the model provider. Keep secrets out of
   the workspace.
 - `web_search` queries leave your machine even when `--network` is off, so a

@@ -140,6 +140,43 @@ def test_workspace_path_with_a_comma_is_mounted(tmp_path: Path):
     assert output == "hi"
 
 
+def test_git_folder_can_be_read_but_not_changed_from_the_container(tmp_path: Path):
+    folder = tmp_path / "a,b"
+    (folder / ".git").mkdir(parents=True)
+    (folder / ".git" / "HEAD").write_text("ref: refs/heads/main")
+    (folder / ".git" / "config").write_text("original")
+
+    with docker_sandbox(folder, IMAGE, network=False) as repo:
+        read = repo.run("cat .git/HEAD", 20)
+        changed = repo.run("echo x > .git/config", 20)
+        added = repo.run("touch .git/hooks-new", 20)
+
+    assert (read.exit_code, read.output) == (0, "ref: refs/heads/main")
+    assert changed.exit_code != 0
+    assert added.exit_code != 0
+    assert (folder / ".git" / "config").read_text() == "original"
+    assert not (folder / ".git" / "hooks-new").exists()
+
+
+def test_git_pointer_file_cannot_be_changed_from_the_container(tmp_path: Path):
+    (tmp_path / ".git").write_text("gitdir: elsewhere")
+
+    with docker_sandbox(tmp_path, IMAGE, network=False) as worktree:
+        changed = worktree.run("echo x > .git", 20)
+
+    assert changed.exit_code != 0
+    assert (tmp_path / ".git").read_text() == "gitdir: elsewhere"
+
+
+def test_workspace_without_git_starts_and_stays_writable(
+    tmp_path: Path, sandbox: DockerSandbox
+):
+    result = sandbox.run("echo ok > made.txt && cat made.txt", 20)
+
+    assert (result.exit_code, result.output) == (0, "ok\n")
+    assert not (tmp_path / ".git").exists()
+
+
 def test_no_network_by_default(sandbox: DockerSandbox):
     result = sandbox.run(
         "python -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\"", 20

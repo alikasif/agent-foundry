@@ -3,7 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from mini_harness.workspace.paths import OutsideWorkspaceError, Workspace
+from mini_harness.workspace.paths import (
+    GitFolderError,
+    OutsideWorkspaceError,
+    Workspace,
+)
 
 
 def test_resolve_finds_a_path_inside(tmp_path: Path):
@@ -102,3 +106,60 @@ def test_resolve_rejects_a_junction_pointing_outside(tmp_path: Path):
 def test_resolve_rejects_a_null_character(tmp_path: Path):
     with pytest.raises(OSError, match="null"):
         Workspace(tmp_path).resolve("a\0b")
+
+
+@pytest.mark.parametrize(
+    "path", [".git", ".git/config", ".GIT/hooks/x", "sub/.git/x", "a/../.Git/config"]
+)
+def test_resolve_refuses_a_git_folder(path: str, tmp_path: Path):
+    with pytest.raises(GitFolderError, match=r"\.git is off limits"):
+        Workspace(tmp_path).resolve(path)
+
+
+@pytest.mark.parametrize("path", [".gitignore", "x.git", "sub/.github/x", "my.git/x"])
+def test_resolve_allows_names_that_only_look_like_git(path: str, tmp_path: Path):
+    assert Workspace(tmp_path).resolve(path) == (tmp_path / path).resolve()
+
+
+def test_resolve_refuses_a_symlink_that_leads_into_git(tmp_path: Path):
+    (tmp_path / ".git").mkdir()
+    try:
+        (tmp_path / "link").symlink_to(tmp_path / ".git", target_is_directory=True)
+    except OSError:
+        pytest.skip("this system does not allow creating symlinks")
+
+    with pytest.raises(GitFolderError):
+        Workspace(tmp_path).resolve("link/config")
+
+
+def test_resolve_refuses_a_git_that_is_itself_a_symlink(tmp_path: Path):
+    (tmp_path / "elsewhere").mkdir()
+    try:
+        (tmp_path / ".git").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    except OSError:
+        pytest.skip("this system does not allow creating symlinks")
+
+    with pytest.raises(GitFolderError):
+        Workspace(tmp_path).resolve(".git/config")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
+def test_resolve_refuses_a_junction_that_leads_into_git(tmp_path: Path):
+    import _winapi  # Windows only; a junction needs no special rights
+
+    (tmp_path / ".git").mkdir()
+    _winapi.CreateJunction(str(tmp_path / ".git"), str(tmp_path / "link"))
+
+    with pytest.raises(GitFolderError):
+        Workspace(tmp_path).resolve("link/config")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
+def test_resolve_refuses_a_git_that_is_itself_a_junction(tmp_path: Path):
+    import _winapi  # Windows only; a junction needs no special rights
+
+    (tmp_path / "elsewhere").mkdir()
+    _winapi.CreateJunction(str(tmp_path / "elsewhere"), str(tmp_path / ".git"))
+
+    with pytest.raises(GitFolderError):
+        Workspace(tmp_path).resolve(".git/config")
