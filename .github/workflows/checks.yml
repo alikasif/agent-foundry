@@ -1,0 +1,66 @@
+# Lints, type-checks and tests each project a pull request touches.
+name: checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      projects: ${{ steps.find.outputs.projects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # HEAD is the pull request merged into its base, so HEAD^1 is the base.
+      - name: Find touched projects
+        id: find
+        run: |
+          projects=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD \
+            | cut -d/ -f1 | sort -u \
+            | while IFS= read -r folder; do
+                if [ -f "$folder/pyproject.toml" ]; then echo "$folder"; fi
+              done | jq -Rnc '[inputs]')
+          echo "projects=$projects" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: changes
+    if: needs.changes.outputs.projects != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.changes.outputs.projects) }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: ${{ matrix.project }}
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyrefly check
+      - run: uv run pytest
+
+  # The one check that branch protection requires: it reports even when no project is touched.
+  checks-passed:
+    needs: [changes, check]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CHECK: ${{ needs.check.result }}
+        run: |
+          echo "changes: $CHANGES, check: $CHECK"
+          [ "$CHANGES" = success ] && { [ "$CHECK" = success ] || [ "$CHECK" = skipped ]; }
