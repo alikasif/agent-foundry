@@ -7,7 +7,7 @@ from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 
-from mini_harness.sandbox.base import CommandResult
+from mini_harness.sandbox.base import CodeResult, CommandResult
 
 
 class ScriptedModel:
@@ -36,6 +36,21 @@ class FakeSandbox:
     def run(self, command: str, timeout: int) -> CommandResult:
         self.commands.append((command, timeout))
         return self.result
+
+
+class FakeCodeSession:
+    """A code session that returns the given results in order.
+
+    Records the (language, code) of each run.
+    """
+
+    def __init__(self, results: list[CodeResult]) -> None:
+        self._results = list(results)
+        self.runs: list[tuple[str, str]] = []
+
+    def run(self, language: str, code: str) -> CodeResult:
+        self.runs.append((language, code))
+        return self._results.pop(0)
 
 
 class FakeSearch:
@@ -83,6 +98,11 @@ class StreamingModel(GenericFakeChatModel):
 def finished_with(reason: str) -> dict[str, Any]:
     """The response metadata of a reply that the provider ended for this reason."""
     return {"finish_reason": reason}
+
+
+def ends_normally(text: str) -> AIMessage:
+    """A model reply with this text that the provider ended in the normal way."""
+    return AIMessage(text, response_metadata=finished_with("stop"))
 
 
 def call_tools(*calls: tuple[str, dict[str, Any]]) -> AIMessage:

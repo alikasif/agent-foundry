@@ -37,6 +37,14 @@ def test_the_model_is_offered_the_tools(monkeypatch: pytest.MonkeyPatch):
     assert offered == ["echo", "shout"]
 
 
+def test_without_tools_the_model_is_not_bound_to_any(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-key")
+
+    model = openrouter_model("some/model")
+
+    assert isinstance(model, ChatOpenRouter)
+
+
 def test_filled_in_call_ids_and_names_reach_the_request():
     """The history is converted to the request body with these exact fields."""
     without_ids = AIMessage(

@@ -13,3 +13,16 @@ class Sandbox(Protocol):
     """A place to run shell commands that the agent can't use to harm the host."""
 
     def run(self, command: str, timeout: int) -> CommandResult: ...
+
+
+@dataclass(frozen=True)
+class CodeResult:
+    stdout: str
+    stderr: str
+    exception: str | None  # the traceback, or why the code could not run
+
+
+class CodeSession(Protocol):
+    """Runs code and keeps Python's variables between calls."""
+
+    def run(self, language: str, code: str) -> CodeResult: ...

@@ -3,8 +3,16 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 
 from mini_harness.agent.graph import build_agent
+from mini_harness.codeact.graph import build_code_agent
+from mini_harness.sandbox.base import CodeResult
 from mini_harness.terminal.chat import chat, run_turn
-from tests.fakes import ScriptedModel, StreamingModel, call_tools
+from tests.fakes import (
+    FakeCodeSession,
+    ScriptedModel,
+    StreamingModel,
+    call_tools,
+    ends_normally,
+)
 
 
 def type_lines(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
@@ -122,5 +130,30 @@ def test_no_limit_notice_when_the_agent_answers(capsys: pytest.CaptureFixture[st
     model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "all done"])
 
     run_turn(build_agent(model, [echo], "be brief", max_steps=2), "go")
+
+    assert "step limit" not in capsys.readouterr().out
+
+
+def test_a_code_loop_cut_short_by_the_step_limit_is_announced(
+    capsys: pytest.CaptureFixture[str],
+):
+    blocks = [ends_normally("Again.\n```python run\npass\n```") for _ in range(5)]
+    model = ScriptedModel([*blocks])
+    session = FakeCodeSession([CodeResult("", "", None) for _ in range(5)])
+    agent = build_code_agent(model, session, "be brief", max_steps=2)
+
+    run_turn(agent, "go")
+
+    assert "step limit reached" in capsys.readouterr().out
+
+
+def test_no_limit_notice_when_the_code_loop_answers(
+    capsys: pytest.CaptureFixture[str],
+):
+    block = ends_normally("Now.\n```python run\npass\n```")
+    model = ScriptedModel([block, ends_normally("all done")])
+    session = FakeCodeSession([CodeResult("", "", None)])
+
+    run_turn(build_code_agent(model, session, "be brief", max_steps=2), "go")
 
     assert "step limit" not in capsys.readouterr().out

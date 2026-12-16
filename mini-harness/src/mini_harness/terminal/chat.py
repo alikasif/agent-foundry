@@ -33,8 +33,8 @@ def run_turn(agent: CompiledStateGraph, text: str) -> None:
                     renderer.model_done(message)
                 elif isinstance(message, ToolMessage):
                     renderer.tool_result(message)
-    # The loop ends on a tool result only when the step limit cut it short.
-    renderer.turn_done(stopped_at_limit=isinstance(last_message, ToolMessage))
+    # A loop ends on the model's answer, unless the step limit cut it short.
+    renderer.turn_done(stopped_at_limit=not isinstance(last_message, AIMessage))
 
 
 def chat(agent: CompiledStateGraph) -> None:

@@ -13,14 +13,16 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from mini_harness import cli
-from mini_harness.sandbox.base import CommandResult, Sandbox
+from mini_harness.sandbox.base import CodeResult, CodeSession, CommandResult, Sandbox
 from mini_harness.sandbox.docker.container import SandboxStartError
 from tests.fakes import (
+    FakeCodeSession,
     FakeSandbox,
     FakeSearch,
     ScriptedModel,
     StreamingModel,
     call_tools,
+    ends_normally,
 )
 from tests.junctions import make_junction
 
@@ -41,6 +43,35 @@ class FakeDocker:
             yield FakeSandbox(self.result)
         finally:
             self.running = False
+
+
+@dataclass
+class FakeCodeDocker:
+    """Stands in for docker_code_session, so these tests never start a container."""
+
+    results: list[CodeResult] = field(default_factory=list)
+    starts: list[tuple[Path, str, bool]] = field(default_factory=list)
+    session: FakeCodeSession | None = None
+    running: bool = False
+
+    @contextmanager
+    def code_session(
+        self, workspace: Path, image: str, network: bool
+    ) -> Iterator[CodeSession]:
+        self.starts.append((workspace, image, network))
+        self.session = FakeCodeSession(self.results)
+        self.running = True
+        try:
+            yield self.session
+        finally:
+            self.running = False
+
+
+@pytest.fixture(autouse=True)
+def fake_code_docker(monkeypatch: pytest.MonkeyPatch) -> FakeCodeDocker:
+    docker = FakeCodeDocker()
+    monkeypatch.setattr(cli, "docker_code_session", docker.code_session)
+    return docker
 
 
 @pytest.fixture(autouse=True)
@@ -69,7 +100,7 @@ def models_asked_for(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """
     asked_for: list[str] = []
 
-    def fake_model(model_id: str, tools):
+    def fake_model(model_id: str, tools=()):
         asked_for.append(model_id)
         return ScriptedModel(["hello"])
 
@@ -513,7 +544,7 @@ def test_openrouter_key_with_a_stray_line_ending_is_clean_when_the_model_is_buil
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret\r\n")
     seen: list[str | None] = []
 
-    def fake_model(model_id: str, tools):
+    def fake_model(model_id: str, tools=()):
         seen.append(os.environ.get("OPENROUTER_API_KEY"))
         return ScriptedModel(["hello"])
 
@@ -538,3 +569,121 @@ def test_blank_key_is_reported_as_not_set(
 
     assert exit_info.value.code == 2
     assert f"{variable} is not set" in capsys.readouterr().err
+
+
+# --- --mode codeact ---
+
+
+def test_the_mode_defaults_to_react(
+    tmp_path: Path, fake_docker: FakeDocker, fake_code_docker: FakeCodeDocker
+):
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert len(fake_docker.starts) == 1
+    assert fake_code_docker.starts == []
+
+
+def test_an_unknown_mode_is_rejected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "x", "hi"])
+
+    assert exit_info.value.code == 2
+    assert "--mode" in capsys.readouterr().err
+
+
+def test_codeact_mode_runs_the_models_code_in_the_code_container_only(
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    fake_code_docker: FakeCodeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    fake_code_docker.results = [CodeResult("1024\n", "", None)]
+    model = ScriptedModel(
+        [
+            ends_normally("Compute.\n```python run\nprint(2**10)\n```"),
+            ends_normally("ok"),
+        ]
+    )
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+
+    code = cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"]
+    )
+
+    assert code == 0
+    assert fake_docker.starts == []
+    assert fake_code_docker.starts == [(tmp_path.resolve(), "python:3.13-slim", False)]
+    assert fake_code_docker.session is not None
+    assert fake_code_docker.session.runs == [("python", "print(2**10)")]
+    assert capsys.readouterr().out.endswith("ok\n")
+
+
+def test_codeact_mode_sends_the_code_prompt_and_offers_no_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    model = ScriptedModel([ends_normally("hello")])
+    tools_offered: list[object] = []
+
+    def fake_model(model_id: str, tools=()):
+        tools_offered.extend(tools)
+        return model
+
+    monkeypatch.setattr(cli, "openrouter_model", fake_model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "hi"])
+
+    assert tools_offered == []
+    assert "python run" in str(model.received[0][0].content)
+    assert "network is" not in str(model.received[0][0].content)
+
+
+def test_codeact_mode_passes_the_network_and_image_flags(
+    tmp_path: Path, fake_code_docker: FakeCodeDocker
+):
+    cli.main(
+        [
+            "--workspace",
+            str(tmp_path),
+            "--model",
+            "m",
+            "--mode",
+            "codeact",
+            "--network",
+            "--image",
+            "x:1",
+            "hi",
+        ]
+    )
+
+    assert fake_code_docker.starts == [(tmp_path.resolve(), "x:1", True)]
+
+
+def test_the_code_container_is_removed_after_ctrl_c(
+    tmp_path: Path, fake_code_docker: FakeCodeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    def interrupt(prompt: str = "") -> str:
+        assert fake_code_docker.running
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupt)
+
+    code = cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact"])
+
+    assert code == 130
+    assert not fake_code_docker.running
+
+
+def test_codeact_mode_refuses_a_workspace_with_git(
+    tmp_path: Path, fake_code_docker: FakeCodeDocker
+):
+    (tmp_path / ".git").mkdir()
+
+    code = cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "hi"]
+    )
+
+    assert code == 1
+    assert fake_code_docker.starts == []

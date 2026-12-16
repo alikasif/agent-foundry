@@ -1,0 +1,90 @@
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
+RUN_WORD = "run"
+
+
+@dataclass(frozen=True)
+class Block:
+    """Code the model asked to run. `problem` is set when it must not be run."""
+
+    language: str
+    code: str
+    problem: str | None = None
+
+
+@dataclass(frozen=True)
+class Fence:
+    indent: int
+    marker: str  # the fence characters: three or more backticks or tildes
+    info: str  # what follows them, such as "python run"
+
+
+def find_blocks(reply: str) -> list[Block]:
+    """The blocks in a reply whose fence is marked `run`, in order.
+
+    Anything inside another fence, such as a markdown example, is skipped, however
+    it looks. A block with a problem is returned too, so the model can be told.
+    """
+    blocks = []
+    lines = iter(reply.splitlines())
+    for line in lines:
+        fence = opening_fence(line)
+        if fence is None:
+            continue
+        # The loop in read_body takes lines from the same iterator, so the outer
+        # loop carries on after the closing fence.
+        body, closed = read_body(lines, fence)
+        block = block_from(fence, body, closed)
+        if block is not None:
+            blocks.append(block)
+    return blocks
+
+
+def opening_fence(line: str) -> Fence | None:
+    match = FENCE.match(line)
+    if match is None:
+        return None
+    indent, marker, info = match.groups()
+    if marker[0] == "`" and "`" in info:
+        return None  # a fence written on one line, such as ```python run```
+    return Fence(len(indent), marker, info.strip())
+
+
+def read_body(lines: Iterator[str], fence: Fence) -> tuple[list[str], bool]:
+    """Take lines up to the closing fence. Also say whether there was one."""
+    body = []
+    for line in lines:
+        if closes(line, fence):
+            return body, True
+        body.append(line)
+    return body, False
+
+
+def closes(line: str, fence: Fence) -> bool:
+    """A closing fence repeats the opening character, at least as many times."""
+    text = line.strip()
+    return len(text) >= len(fence.marker) and text == fence.marker[0] * len(text)
+
+
+def block_from(fence: Fence, body: list[str], closed: bool) -> Block | None:
+    """The block to run, or None when the fence is not marked `run`."""
+    words = fence.info.split()
+    if len(words) < 2 or words[1] != RUN_WORD:
+        return None
+    language, options = words[0], words[2:]
+    code = "\n".join(remove_indent(line, fence.indent) for line in body)
+    if options:
+        problem = f"unknown option {options[0]!r}, so the block was not run"
+        return Block(language, code, problem)
+    if not closed:
+        return Block(language, code, "the block was not closed, so it was not run")
+    return Block(language, code)
+
+
+def remove_indent(line: str, indent: int) -> str:
+    """Remove up to `indent` leading spaces or tabs, never any code."""
+    leading = len(line) - len(line.lstrip())
+    return line[min(leading, indent) :]

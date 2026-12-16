@@ -86,17 +86,29 @@ def find_docker() -> str:
 
 
 @contextmanager
-def docker_sandbox(
-    workspace: Path, image: str, network: bool
-) -> Iterator[DockerSandbox]:
-    """Run a container with `workspace` mounted at /workspace; remove it on exit."""
-    docker = find_docker()
+def running_container(
+    docker: str, workspace: Path, image: str, network: bool
+) -> Iterator[str]:
+    """Run a container with `workspace` mounted at /workspace; remove it on exit.
+
+    Yields the container's name.
+    """
     name = f"mini-harness-{uuid.uuid4().hex[:8]}"
     try:
         start_container(docker, name, workspace, image, network)
-        yield DockerSandbox(name, docker)
+        yield name
     finally:
         subprocess.run([docker, "rm", "-f", name], capture_output=True, check=False)
+
+
+@contextmanager
+def docker_sandbox(
+    workspace: Path, image: str, network: bool
+) -> Iterator[DockerSandbox]:
+    """Run a container that shell commands can be sent to; remove it on exit."""
+    docker = find_docker()
+    with running_container(docker, workspace, image, network) as name:
+        yield DockerSandbox(name, docker)
 
 
 def start_container(

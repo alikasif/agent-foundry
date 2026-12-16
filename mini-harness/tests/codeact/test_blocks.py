@@ -1,0 +1,86 @@
+from mini_harness.codeact.blocks import Block, find_blocks
+
+
+def test_a_block_marked_run_is_found():
+    reply = "Look at the data.\n```python run\nprint(1)\nprint(2)\n```\nDone."
+
+    assert find_blocks(reply) == [Block("python", "print(1)\nprint(2)")]
+
+
+def test_a_block_without_run_is_ignored():
+    assert find_blocks("Example:\n```python\nprint(1)\n```") == []
+
+
+def test_a_reply_without_blocks_has_none():
+    assert find_blocks("Just an answer.") == []
+
+
+def test_blocks_come_in_order():
+    reply = "```python run\na = 1\n```\ntext\n```python run\nb = 2\n```"
+
+    assert find_blocks(reply) == [Block("python", "a = 1"), Block("python", "b = 2")]
+
+
+def test_the_language_is_whatever_precedes_run():
+    assert find_blocks("```bash run\nls\n```") == [Block("bash", "ls")]
+
+
+def test_a_run_block_shown_inside_a_longer_fence_is_not_run():
+    reply = "Write it like this:\n````markdown\n```python run\nprint(1)\n```\n````"
+
+    assert find_blocks(reply) == []
+
+
+def test_a_run_block_shown_inside_a_tilde_fence_is_not_run():
+    reply = "~~~\n```python run\nprint(1)\n```\n~~~"
+
+    assert find_blocks(reply) == []
+
+
+def test_text_after_a_shown_example_is_still_searched():
+    reply = "````\n```python run\nx\n```\n````\n```python run\ny\n```"
+
+    assert find_blocks(reply) == [Block("python", "y")]
+
+
+def test_a_tilde_fence_is_not_closed_by_backticks():
+    reply = "~~~python run\nprint('```')\n~~~"
+
+    assert find_blocks(reply) == [Block("python", "print('```')")]
+
+
+def test_a_block_in_a_list_has_its_indent_removed():
+    reply = "1. First step:\n   ```python run\n   if True:\n       print(1)\n   ```"
+
+    assert find_blocks(reply) == [Block("python", "if True:\n    print(1)")]
+
+
+def test_code_holding_three_backticks_needs_a_longer_fence():
+    reply = '````python run\nprint("```")\n````'
+
+    assert find_blocks(reply) == [Block("python", 'print("```")')]
+
+
+def test_a_fence_written_on_one_line_is_not_a_block():
+    assert find_blocks("Use ```python run``` to run code.") == []
+
+
+def test_a_block_that_is_never_closed_is_a_problem_and_not_run():
+    [block] = find_blocks("Here:\n```python run\nprint(1)")
+
+    assert block.language == "python"
+    assert block.problem is not None
+    assert "not closed" in block.problem
+
+
+def test_an_unknown_option_is_a_problem_naming_it():
+    [block] = find_blocks("```python run speed=fast\nprint(1)\n```")
+
+    assert block.problem is not None
+    assert "speed=fast" in block.problem
+
+
+def test_a_block_that_is_fine_has_no_problem():
+    [block] = find_blocks("```python run\nprint(1)\n```")
+
+    assert block.problem is None
