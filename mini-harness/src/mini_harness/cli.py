@@ -117,9 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return START_FAILED_EXIT_CODE
         print("Starting the container...", file=sys.stderr)
         with docker_sandbox(workspace.root, args.image, args.network) as sandbox:
-            # TavilyClient.search does match SearchClient, but its parameters are
-            # typed "str = None", which pyright rejects. Its code is not ours to fix.
-            search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])  # pyright: ignore[reportAssignmentType]
+            search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
             tools = build_tools(ToolContext(workspace, sandbox, search))
             agent = build_agent(
                 openrouter_model(args.model, tools),

@@ -7,7 +7,7 @@ from langchain_core.runnables import RunnableBinding, RunnableConfig
 from langchain_core.tools import tool
 from langchain_openrouter import ChatOpenRouter
 from langchain_openrouter.chat_models import (
-    _convert_message_to_dict,  # pyright: ignore[reportPrivateUsage]
+    _convert_message_to_dict,
 )
 
 from mini_harness.agent.graph import build_agent

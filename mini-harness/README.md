@@ -114,8 +114,9 @@ Run these from this folder:
 ```
 uv run pytest              # offline: no keys, no Docker
 uv run pytest -m docker    # needs Docker running; starts real containers
-uv run pyright             # types
-uv run ruff check          # lint
+uv run pyrefly check       # types
+uv run ruff check .        # lint
+uv run ruff format .       # formatting
 ```
 
 ## Risks and limits
