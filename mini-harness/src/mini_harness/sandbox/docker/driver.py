@@ -16,7 +16,7 @@ import types
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, NamedTuple, NoReturn, TextIO
 
 # Output of the code goes to files, not pipes, so that programs the code starts
 # are captured too. /output is a small in-memory disk, which caps endless output.
@@ -30,6 +30,30 @@ DRIVER_PID = os.getpid()
 # nothing it receives.
 main_module = types.ModuleType("__main__")
 sys.modules["__main__"] = main_module
+
+
+class FinalCalled(BaseException):
+    """Raised by FINAL. A BaseException, so `except Exception` does not catch it."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.text = text
+
+
+class Outcome(NamedTuple):
+    """What a block did besides print: how it failed, or what it called FINAL with."""
+
+    exception: str | None = None
+    final: str | None = None
+
+
+def FINAL(value: object = "") -> NoReturn:
+    """Give `value` as the answer to the user, and end the block."""
+    # str() is called here, so that a value it fails on is an ordinary error.
+    raise FinalCalled(str(value))
+
+
+main_module.__dict__["FINAL"] = FINAL
 
 
 def main() -> None:
@@ -58,7 +82,7 @@ def run_request(request: dict[str, str]) -> dict[str, Any]:
     stdout, stderr = (open_stream(fd) for fd in OUTPUT_FILES)
     sys.stdout = sys.__stdout__ = stdout
     sys.stderr = sys.__stderr__ = stderr
-    exception = run_code(request["language"], request["code"])
+    outcome = run_code(request["language"], request["code"])
     flush(stdout, stderr)
     if os.getpid() != DRIVER_PID:
         os._exit(0)  # a child made by fork() must not go on serving the link
@@ -66,7 +90,8 @@ def run_request(request: dict[str, str]) -> dict[str, Any]:
         "type": "done",
         "stdout": keep_ends(read_text(OUTPUT_FILES[1])),
         "stderr": keep_ends(read_text(OUTPUT_FILES[2])),
-        "exception": keep_ends(exception) if exception else None,
+        "exception": keep_ends(outcome.exception) if outcome.exception else None,
+        "final": None if outcome.final is None else keep_ends(outcome.final),
     }
 
 
@@ -91,29 +116,36 @@ def flush(*streams: io.TextIOWrapper) -> None:
             stream.flush()
 
 
-def run_code(language: str, code: str) -> str | None:
-    """Run the code. Return the traceback if it failed, else None."""
+def run_code(language: str, code: str) -> Outcome:
+    """Run the code and say how it failed or what it called FINAL with."""
     runner = RUNNERS.get(language)
     if runner is None:
         available = ", ".join(RUNNERS)
-        return f"unknown language {language!r}; the available ones are: {available}"
+        return Outcome(
+            exception=f"unknown language {language!r}; the available ones are: "
+            f"{available}"
+        )
     return runner(code)
 
 
-def run_python(code: str) -> str | None:
+def run_python(code: str) -> Outcome:
     """Run Python code in the kept variables, as the `<code>` file."""
     try:
         # dont_inherit: this file's `from __future__` must not change the code.
         compiled = compile(code, "<code>", "exec", dont_inherit=True)
         exec(compiled, main_module.__dict__)  # noqa: S102
+    except FinalCalled as called:
+        return Outcome(final=called.text)
     except BaseException as error:  # noqa: BLE001 - even SystemExit
         # The first frame of the traceback is the exec line above. Skip it.
         frames = error.__traceback__.tb_next if error.__traceback__ else None
-        return "".join(traceback.format_exception(type(error), error, frames))
-    return None
+        return Outcome(
+            exception="".join(traceback.format_exception(type(error), error, frames))
+        )
+    return Outcome()
 
 
-RUNNERS: dict[str, Callable[[str], str | None]] = {"python": run_python}
+RUNNERS: dict[str, Callable[[str], Outcome]] = {"python": run_python}
 
 
 def redirect(fd: int, path: str | Path, flags: int) -> None:

@@ -29,11 +29,19 @@ def test_prompt_says_nothing_can_be_downloaded_when_the_network_is_off():
     assert "you can install packages" not in prompt
 
 
+def test_prompt_says_the_model_can_finish_with_final_and_what_the_user_sees():
+    prompt = code_prompt(network=False)
+
+    assert "FINAL(answer)" in prompt
+    assert "computed the answer" in prompt
+    assert "shown to the user above the answer" in prompt
+
+
 @pytest.mark.parametrize("network", [False, True])
 def test_prompt_does_not_name_a_library_or_mention_what_does_not_exist_yet(
     network: bool,
 ):
     prompt = code_prompt(network).lower()
 
-    for word in ("pandas", "numpy", "requests", "final", "bash", "awk", "search"):
+    for word in ("pandas", "numpy", "requests", "bash", "awk", "search"):
         assert word not in prompt

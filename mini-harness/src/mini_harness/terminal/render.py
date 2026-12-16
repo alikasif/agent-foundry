@@ -1,9 +1,16 @@
+import sys
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.outputs import ChatGenerationChunk, GenerationChunk
+
+from mini_harness.sandbox.base import CodeResult
 
 STEP_INDENT = " " * len("[step 1] ")
+RUN_INDENT = " " * len("[run] ")
+DIM = "\x1b[2m"
+RESET = "\x1b[0m"
 
 
 def one_line(text: str, width: int = 80) -> str:
@@ -26,14 +33,30 @@ class Renderer:
         self._input_tokens = 0
         self._output_tokens = 0
         self._usage_reported = False
+        self._reasoning_unfinished = False  # reasoning was printed, no line end yet
+
+    def reasoning(self, text: str) -> None:
+        """Print streamed reasoning, dim when printing to a terminal."""
+        if text:
+            self._reasoning_unfinished = True
+            shown = f"{DIM}{text}{RESET}" if sys.stdout.isatty() else text
+            print(shown, end="", flush=True)
 
     def token(self, text: str) -> None:
         if text:
+            self._end_reasoning()
             self._streamed_this_reply = True
             print(text, end="", flush=True)
 
+    def _end_reasoning(self) -> None:
+        """Start a new line after reasoning, so the reply does not follow on from it."""
+        if self._reasoning_unfinished:
+            self._reasoning_unfinished = False
+            print()
+
     def model_done(self, message: AIMessage) -> None:
         """Finish a reply. A model that did not stream has its text printed here."""
+        self._end_reasoning()
         self._step += 1
         has_calls = bool(message.tool_calls or message.invalid_tool_calls)
         if not message.text.strip():
@@ -70,15 +93,57 @@ class Renderer:
 
 
 class TokenPrinter(BaseCallbackHandler):
-    """Hands each token a streaming model produces to the renderer."""
+    """Hands each token a streaming model produces to the renderer.
 
-    def __init__(self, renderer: Renderer) -> None:
+    With `show_reasoning`, the reasoning some models stream before their reply is
+    handed over too.
+    """
+
+    def __init__(self, renderer: Renderer, show_reasoning: bool = False) -> None:
         self._renderer = renderer
+        self._show_reasoning = show_reasoning
 
     def on_llm_new_token(
-        self, token: str | list[str | dict[str, Any]], **kwargs: Any
+        self,
+        token: str | list[str | dict[str, Any]],
+        *,
+        chunk: GenerationChunk | ChatGenerationChunk | None = None,
+        **kwargs: Any,
     ) -> None:
+        if self._show_reasoning and isinstance(chunk, ChatGenerationChunk):
+            kept = chunk.message.additional_kwargs
+            self._renderer.reasoning(kept.get("reasoning_content", ""))
         # Content blocks can hold text too, but only plain string tokens are
         # printed live; model_done prints the text of a reply that streamed none.
         if isinstance(token, str):
             self._renderer.token(token)
+
+
+class CodePrinter:
+    """Prints what the code step does: each block, what it showed, the answer."""
+
+    def started(self, language: str, code: str) -> None:
+        count = len(code.splitlines())
+        print(f"[run] {language}, {count} {'line' if count == 1 else 'lines'}")
+
+    def finished(self, result: CodeResult) -> None:
+        parts = {
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "exception": last_line(result.exception or ""),
+        }
+        lines = [
+            f"{RUN_INDENT}{name}: {one_line(text)}"
+            for name, text in parts.items()
+            if text.strip()
+        ]
+        print("\n".join(lines) or f"{RUN_INDENT}(no output)")
+
+    def answered(self, text: str) -> None:
+        print(text)
+
+
+def last_line(text: str) -> str:
+    """The last line of `text` that is not blank. A traceback ends with its error."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ""

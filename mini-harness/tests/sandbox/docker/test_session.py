@@ -61,7 +61,10 @@ def test_a_ready_message_is_read():
 
 
 def test_a_lone_surrogate_in_a_message_does_not_make_it_a_bad_line():
-    line = r'{"type": "done", "stdout": "a\ud800", "stderr": "", "exception": null}'
+    line = (
+        r'{"type": "done", "stdout": "a\ud800", "stderr": "", '
+        r'"exception": null, "final": null}'
+    )
     with fake_driver(prints(line)) as link:
         message = link.receive()
 
@@ -71,8 +74,13 @@ def test_a_lone_surrogate_in_a_message_does_not_make_it_a_bad_line():
 
 @pytest.mark.parametrize(
     "line",
-    ["not json", '{"type": "unknown"}', '{"type": "done"}'],
-    ids=["not json", "unknown type", "missing fields"],
+    [
+        "not json",
+        '{"type": "unknown"}',
+        '{"type": "done"}',
+        '{"type": "done", "stdout": "", "stderr": "", "exception": null}',
+    ],
+    ids=["not json", "unknown type", "missing fields", "missing final"],
 )
 def test_a_bad_line_is_an_error_naming_it(line: str):
     with (
@@ -80,6 +88,17 @@ def test_a_bad_line_is_an_error_naming_it(line: str):
         pytest.raises(RuntimeError, match="bad line"),
     ):
         link.receive()
+
+
+def test_a_done_message_carries_what_final_was_called_with():
+    line = (
+        '{"type": "done", "stdout": "", "stderr": "", "exception": null, "final": "42"}'
+    )
+    with fake_driver(prints(line)) as link:
+        message = link.receive()
+
+    assert isinstance(message, Done)
+    assert message.final == "42"
 
 
 def test_a_line_over_ten_megabytes_is_an_error():
@@ -142,7 +161,7 @@ def session(tmp_path: Path) -> Iterator[DockerCodeSession]:
 def test_variables_are_kept_between_blocks(session: DockerCodeSession):
     session.run("python", "x = 5")
 
-    assert session.run("python", "print(x)") == CodeResult("5\n", "", None)
+    assert session.run("python", "print(x)") == CodeResult("5\n", "", None, None)
 
 
 @pytest.mark.docker
@@ -180,7 +199,7 @@ def test_a_syntax_error_is_reported(session: DockerCodeSession):
 def test_stderr_is_kept_apart_from_stdout(session: DockerCodeSession):
     code = "import sys\nprint('out')\nprint('err', file=sys.stderr)"
 
-    assert session.run("python", code) == CodeResult("out\n", "err\n", None)
+    assert session.run("python", code) == CodeResult("out\n", "err\n", None, None)
 
 
 @pytest.mark.docker
@@ -274,7 +293,7 @@ def test_output_that_fills_the_disk_does_not_leak_into_the_next_block(
 
     assert full.exception is not None
     assert len(full.stdout) <= TEN_MB
-    assert after == CodeResult("next 5\n", "", None)  # no leftovers, no noise
+    assert after == CodeResult("next 5\n", "", None, None)  # no leftovers, no noise
 
 
 @pytest.mark.docker
@@ -320,7 +339,7 @@ class B:
 print(typing.get_type_hints(B)['a'].__name__)
 """
 
-    assert session.run("python", code) == CodeResult("A\n", "", None)
+    assert session.run("python", code) == CodeResult("A\n", "", None, None)
 
 
 @pytest.mark.docker
@@ -335,7 +354,7 @@ with Pool(2) as pool:
     print(pool.map(double, [1, 2]))
 """
 
-    assert session.run("python", code) == CodeResult("[2, 4]\n", "", None)
+    assert session.run("python", code) == CodeResult("[2, 4]\n", "", None, None)
 
 
 @pytest.mark.docker
@@ -356,7 +375,9 @@ def test_damaging_the_output_streams_only_affects_that_block(
 
     session.run("python", f"import io, os, sys\n{damage}\nprint('lost')")
 
-    assert session.run("python", "print('fine', x)") == CodeResult("fine 1\n", "", None)
+    assert session.run("python", "print('fine', x)") == CodeResult(
+        "fine 1\n", "", None, None
+    )
 
 
 @pytest.mark.docker
@@ -375,7 +396,7 @@ print('visible', file=sys.{name})
     later = session.run("python", "print('later')")
 
     assert (result.stdout, result.stderr)[name == "stderr"] == "visible\n"
-    assert later == CodeResult("later\n", "", None)
+    assert later == CodeResult("later\n", "", None, None)
 
 
 @pytest.mark.docker
@@ -410,7 +431,7 @@ def test_a_workspace_file_named_like_a_standard_module_does_not_stop_the_start(
     (tmp_path / "json.py").write_text("raise RuntimeError('shadowed')")
     (tmp_path / "queue.py").write_text("raise RuntimeError('shadowed')")
 
-    assert session.run("python", "print(1)") == CodeResult("1\n", "", None)
+    assert session.run("python", "print(1)") == CodeResult("1\n", "", None, None)
 
 
 @pytest.mark.docker
@@ -428,8 +449,8 @@ def test_a_child_made_by_fork_does_not_go_on_serving_the_link(
 ):
     session.run("python", "import os\nos.fork()\nprint('forked')")
 
-    assert session.run("python", "print('one')") == CodeResult("one\n", "", None)
-    assert session.run("python", "print('two')") == CodeResult("two\n", "", None)
+    assert session.run("python", "print('one')") == CodeResult("one\n", "", None, None)
+    assert session.run("python", "print('two')") == CodeResult("two\n", "", None, None)
 
 
 @pytest.mark.docker
@@ -484,3 +505,79 @@ def test_an_image_without_python_is_a_clear_start_error(tmp_path: Path):
         pytest.raises(SandboxStartError, match="python3"),
     ):
         session.run("python", "print(1)")
+
+
+# --- FINAL ---
+
+
+@pytest.mark.docker
+def test_final_gives_the_value_as_text(session: DockerCodeSession):
+    result = session.run("python", 'FINAL({"a": 1})')
+
+    assert result == CodeResult("", "", None, "{'a': 1}")
+
+
+@pytest.mark.docker
+def test_a_block_that_does_not_call_final_has_no_final(session: DockerCodeSession):
+    assert session.run("python", "print(1)").final is None
+
+
+@pytest.mark.docker
+def test_final_without_a_value_is_an_empty_answer(session: DockerCodeSession):
+    assert session.run("python", "FINAL()").final == ""
+
+
+@pytest.mark.docker
+def test_except_exception_does_not_catch_final(session: DockerCodeSession):
+    code = "try:\n    FINAL('done')\nexcept Exception:\n    print('caught')"
+
+    assert session.run("python", code) == CodeResult("", "", None, "done")
+
+
+@pytest.mark.docker
+def test_code_after_final_does_not_run_and_what_came_before_is_kept(
+    session: DockerCodeSession,
+):
+    result = session.run("python", "print('table')\nFINAL('answer')\nprint('after')")
+
+    assert result == CodeResult("table\n", "", None, "answer")
+
+
+@pytest.mark.docker
+def test_variables_survive_final_and_final_stays_available(
+    session: DockerCodeSession,
+):
+    session.run("python", "x = 5\nFINAL(x)")
+
+    assert session.run("python", "FINAL(x + 1)").final == "6"
+
+
+@pytest.mark.docker
+def test_a_value_that_cannot_be_turned_into_text_is_an_ordinary_error(
+    session: DockerCodeSession,
+):
+    code = """\
+class Bad:
+    def __str__(self):
+        raise ValueError('no text')
+
+FINAL(Bad())
+"""
+
+    result = session.run("python", code)
+
+    assert result.final is None
+    assert result.exception is not None
+    assert "ValueError: no text" in result.exception
+    assert session.run("python", "print('next')").stdout == "next\n"
+
+
+@pytest.mark.docker
+def test_a_long_final_keeps_its_head_and_tail(session: DockerCodeSession):
+    result = session.run("python", "FINAL('H' + 'a' * 500_000 + 'T')")
+
+    assert result.final is not None
+    assert 200_000 <= len(result.final) < 201_000
+    assert result.final.startswith("Haaa")
+    assert result.final.endswith("aaT")
+    assert "characters cut" in result.final

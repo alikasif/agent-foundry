@@ -16,6 +16,7 @@ from mini_harness.model.openrouter import openrouter_model
 from mini_harness.sandbox.docker.container import SandboxStartError, docker_sandbox
 from mini_harness.sandbox.docker.session import docker_code_session
 from mini_harness.terminal.chat import chat, run_turn
+from mini_harness.terminal.render import CodePrinter
 from mini_harness.tools.registry import ToolContext, build_tools
 from mini_harness.tools.web_search.tool import SearchClient
 from mini_harness.workspace.paths import Workspace, find_git, has_git_part
@@ -117,12 +118,14 @@ def git_problem(workspace: Workspace) -> str | None:
     return None if git is None else GIT_FOUND.format(git=git)
 
 
-def talk(agent: CompiledStateGraph, task: str | None) -> None:
+def talk(
+    agent: CompiledStateGraph, task: str | None, show_reasoning: bool = False
+) -> None:
     """Run the one task if there is one, otherwise chat."""
     if task is not None:
-        run_turn(agent, task)
+        run_turn(agent, task, show_reasoning)
     else:
-        chat(agent)
+        chat(agent, show_reasoning)
 
 
 def run_react(args: argparse.Namespace, workspace: Workspace) -> None:
@@ -146,10 +149,11 @@ def run_codeact(args: argparse.Namespace, workspace: Workspace) -> None:
         agent = build_code_agent(
             openrouter_model(args.model),
             session,
+            CodePrinter(),
             code_prompt(args.network),
             args.max_steps,
         )
-        talk(agent, args.task)
+        talk(agent, args.task, show_reasoning=True)
 
 
 MODES = {"react": run_react, "codeact": run_codeact}

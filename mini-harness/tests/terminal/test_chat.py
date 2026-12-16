@@ -6,8 +6,11 @@ from mini_harness.agent.graph import build_agent
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.sandbox.base import CodeResult
 from mini_harness.terminal.chat import chat, run_turn
+from mini_harness.terminal.render import CodePrinter
 from tests.fakes import (
     FakeCodeSession,
+    FakeProgress,
+    ReasoningModel,
     ScriptedModel,
     StreamingModel,
     call_tools,
@@ -139,8 +142,8 @@ def test_a_code_loop_cut_short_by_the_step_limit_is_announced(
 ):
     blocks = [ends_normally("Again.\n```python run\npass\n```") for _ in range(5)]
     model = ScriptedModel([*blocks])
-    session = FakeCodeSession([CodeResult("", "", None) for _ in range(5)])
-    agent = build_code_agent(model, session, "be brief", max_steps=2)
+    session = FakeCodeSession([CodeResult("", "", None, None) for _ in range(5)])
+    agent = build_code_agent(model, session, FakeProgress(), "be brief", max_steps=2)
 
     run_turn(agent, "go")
 
@@ -152,8 +155,95 @@ def test_no_limit_notice_when_the_code_loop_answers(
 ):
     block = ends_normally("Now.\n```python run\npass\n```")
     model = ScriptedModel([block, ends_normally("all done")])
-    session = FakeCodeSession([CodeResult("", "", None)])
+    session = FakeCodeSession([CodeResult("", "", None, None)])
 
-    run_turn(build_code_agent(model, session, "be brief", max_steps=2), "go")
+    run_turn(
+        build_code_agent(model, session, FakeProgress(), "be brief", max_steps=2), "go"
+    )
 
     assert "step limit" not in capsys.readouterr().out
+
+
+def code_block(code: str):
+    return ends_normally(f"Now.\n```python run\n{code}\n```")
+
+
+def test_a_final_answer_is_printed_once_after_what_the_block_printed(
+    capsys: pytest.CaptureFixture[str],
+):
+    model = ScriptedModel([code_block("print('table')\nFINAL('answer')")])
+    session = FakeCodeSession([CodeResult("table\n", "", None, "answer")])
+    agent = build_code_agent(model, session, CodePrinter(), "be brief")
+
+    run_turn(agent, "go")
+
+    out = capsys.readouterr().out
+    assert out.endswith("[run] python, 2 lines\ntable\n\nanswer\n")
+    assert out.count("table\n\nanswer") == 1
+
+
+def test_a_final_answer_at_the_step_limit_is_not_reported_as_cut_short(
+    capsys: pytest.CaptureFixture[str],
+):
+    model = ScriptedModel([code_block("FINAL(1)")])
+    session = FakeCodeSession([CodeResult("", "", None, "1")])
+    agent = build_code_agent(model, session, FakeProgress(), "be brief", max_steps=1)
+
+    run_turn(agent, "go")
+
+    assert "step limit" not in capsys.readouterr().out
+
+
+def test_a_code_turn_prints_each_block_its_result_and_the_reply(
+    capsys: pytest.CaptureFixture[str],
+):
+    model = ScriptedModel([code_block("print(2**10)"), ends_normally("It is 1024.")])
+    session = FakeCodeSession([CodeResult("1024\n", "", None, None)])
+    agent = build_code_agent(model, session, CodePrinter(), "be brief")
+
+    run_turn(agent, "go")
+
+    assert capsys.readouterr().out == (
+        "Now.\n```python run\nprint(2**10)\n```\n"
+        "[run] python, 1 line\n"
+        "      stdout: 1024\n"
+        "It is 1024.\n"
+    )
+
+
+def streams_reasoning() -> ReasoningModel:
+    return ReasoningModel(
+        messages=iter([]),
+        streaming=True,
+        reasoning="Let me think.",
+        answer="Done.",
+    )
+
+
+def test_reasoning_is_shown_when_asked_for(capsys: pytest.CaptureFixture[str]):
+    agent = build_code_agent(
+        streams_reasoning(), FakeCodeSession([]), CodePrinter(), "x"
+    )
+
+    run_turn(agent, "go", show_reasoning=True)
+
+    assert capsys.readouterr().out == "Let me think.\nDone.\n"
+
+
+def test_reasoning_is_not_shown_by_default(capsys: pytest.CaptureFixture[str]):
+    run_turn(build_agent(streams_reasoning(), [], "be brief"), "go")
+
+    assert capsys.readouterr().out == "Done.\n"
+
+
+def test_chat_passes_show_reasoning_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    type_lines(monkeypatch, ["hello"])
+    agent = build_code_agent(
+        streams_reasoning(), FakeCodeSession([]), CodePrinter(), "x"
+    )
+
+    chat(agent, show_reasoning=True)
+
+    assert capsys.readouterr().out == "Let me think.\nDone.\n"

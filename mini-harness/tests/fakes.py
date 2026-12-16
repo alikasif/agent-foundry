@@ -4,7 +4,7 @@ from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 
 from mini_harness.sandbox.base import CodeResult, CommandResult
@@ -53,6 +53,22 @@ class FakeCodeSession:
         return self._results.pop(0)
 
 
+class FakeProgress:
+    """A code progress that records what it was told, as (event, details...)."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[Any, ...]] = []
+
+    def started(self, language: str, code: str) -> None:
+        self.events.append(("started", language, code))
+
+    def finished(self, result: CodeResult) -> None:
+        self.events.append(("finished", result))
+
+    def answered(self, text: str) -> None:
+        self.events.append(("answered", text))
+
+
 class FakeSearch:
     """A search client that returns the given response, or raises the given error.
 
@@ -92,6 +108,33 @@ class StreamingModel(GenericFakeChatModel):
     ) -> Iterator[ChatGenerationChunk]:
         for chunk in super()._stream(messages, stop, run_manager, **kwargs):
             time.sleep(self.delay_seconds)
+            yield chunk
+
+
+class ReasoningModel(StreamingModel):
+    """A streaming model that thinks aloud before it answers, as some real ones do.
+
+    It streams `reasoning` in the chunks' `reasoning_content`, then `answer`, for
+    every reply. Build it with `streaming=True`, as for StreamingModel.
+    """
+
+    reasoning: str = ""
+    answer: str = ""
+
+    def _stream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> Iterator[ChatGenerationChunk]:
+        thinking = AIMessageChunk(
+            content="", additional_kwargs={"reasoning_content": self.reasoning}
+        )
+        for message in (thinking, AIMessageChunk(content=self.answer)):
+            chunk = ChatGenerationChunk(message=message)
+            if run_manager:
+                run_manager.on_llm_new_token(chunk.text, chunk=chunk)
             yield chunk
 
 

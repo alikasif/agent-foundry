@@ -1,7 +1,11 @@
-import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+import sys
 
-from mini_harness.terminal.render import Renderer, one_line
+import pytest
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
+from langchain_core.outputs import ChatGenerationChunk
+
+from mini_harness.sandbox.base import CodeResult
+from mini_harness.terminal.render import CodePrinter, Renderer, TokenPrinter, one_line
 from tests.fakes import call_tools
 
 
@@ -158,3 +162,168 @@ def test_a_reply_that_finished_has_no_cut_off_notice(
     )
 
     assert "cut off" not in capsys.readouterr().out
+
+
+# --- CodePrinter ---
+
+
+def test_a_started_block_says_its_language_and_its_size(
+    capsys: pytest.CaptureFixture[str],
+):
+    CodePrinter().started("python", "a = 1\nb = 2\nprint(a + b)\n")
+
+    assert capsys.readouterr().out == "[run] python, 3 lines\n"
+
+
+def test_a_block_of_one_line_is_not_plural(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().started("python", "print(1)")
+
+    assert capsys.readouterr().out == "[run] python, 1 line\n"
+
+
+def test_a_finished_block_shows_each_part_that_has_text_on_its_own_line(
+    capsys: pytest.CaptureFixture[str],
+):
+    result = CodeResult("a\nb\n", "warn\n", None, None)
+
+    CodePrinter().finished(result)
+
+    assert capsys.readouterr().out == "      stdout: a | b\n      stderr: warn\n"
+
+
+def test_an_exception_shows_the_last_line_of_the_traceback(
+    capsys: pytest.CaptureFixture[str],
+):
+    traceback = (
+        "Traceback (most recent call last):\n"
+        '  File "<code>", line 1, in <module>\n'
+        "ZeroDivisionError: division by zero\n\n"
+    )
+
+    CodePrinter().finished(CodeResult("", "", traceback, None))
+
+    assert capsys.readouterr().out == (
+        "      exception: ZeroDivisionError: division by zero\n"
+    )
+
+
+def test_a_finished_block_with_no_text_says_so(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().finished(CodeResult(" \n", "", None, None))
+
+    assert capsys.readouterr().out == "      (no output)\n"
+
+
+def test_long_output_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().finished(CodeResult("x" * 500, "", None, None))
+
+    [line] = capsys.readouterr().out.splitlines()
+    assert len(line) < 100
+
+
+def test_the_answer_is_printed_in_full(capsys: pytest.CaptureFixture[str]):
+    answer = "first\n" + "x" * 30_000 + "\nlast"
+
+    CodePrinter().answered(answer)
+
+    assert capsys.readouterr().out == answer + "\n"
+
+
+# --- reasoning ---
+
+DIM = "\x1b[2m"
+RESET = "\x1b[0m"
+
+
+def stream_chunk(text: str = "", reasoning: str = "") -> ChatGenerationChunk:
+    kwargs = {"reasoning_content": reasoning} if reasoning else {}
+    return ChatGenerationChunk(
+        message=AIMessageChunk(content=text, additional_kwargs=kwargs)
+    )
+
+
+def on_token(printer: TokenPrinter, chunk: ChatGenerationChunk) -> None:
+    printer.on_llm_new_token(chunk.text, chunk=chunk)
+
+
+def test_reasoning_is_printed_as_it_arrives_and_a_new_line_starts_the_reply(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="Let me "))
+    on_token(printer, stream_chunk(reasoning="think."))
+    on_token(printer, stream_chunk(text="The answer"))
+    renderer.model_done(AIMessage("The answer"))
+
+    assert capsys.readouterr().out == "Let me think.\nThe answer\n"
+
+
+def test_reasoning_is_dim_in_a_terminal(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    printer = TokenPrinter(Renderer(), show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+
+    assert capsys.readouterr().out == f"{DIM}hmm{RESET}"
+
+
+def test_reasoning_is_plain_when_output_is_piped(capsys: pytest.CaptureFixture[str]):
+    printer = TokenPrinter(Renderer(), show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+
+    assert capsys.readouterr().out == "hmm"
+
+
+def test_reasoning_is_not_shown_unless_asked_for(capsys: pytest.CaptureFixture[str]):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+    on_token(printer, stream_chunk(text="answer"))
+    renderer.model_done(AIMessage("answer"))
+
+    assert capsys.readouterr().out == "answer\n"
+
+
+def test_a_reply_that_streamed_only_reasoning_still_says_it_had_no_text(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+    renderer.model_done(AIMessage(""))
+
+    assert capsys.readouterr().out == "hmm\n(no reply)\n"
+
+
+def test_text_that_was_not_streamed_is_printed_after_the_reasoning(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+    renderer.model_done(AIMessage("the answer"))
+
+    assert capsys.readouterr().out == "hmm\nthe answer\n"
+
+
+def test_reasoning_of_one_reply_does_not_run_into_the_next(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="one"))
+    on_token(printer, stream_chunk(text="A"))
+    renderer.model_done(AIMessage("A"))
+    on_token(printer, stream_chunk(reasoning="two"))
+    on_token(printer, stream_chunk(text="B"))
+    renderer.model_done(AIMessage("B"))
+
+    assert capsys.readouterr().out == "one\nA\ntwo\nB\n"

@@ -20,6 +20,7 @@ class CodeResult:
     stdout: str
     stderr: str
     exception: str | None  # the traceback, or why the code could not run
+    final: str | None  # what FINAL was called with, if it was
 
 
 class CodeSession(Protocol):

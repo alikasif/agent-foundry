@@ -37,6 +37,7 @@ class Done(BaseModel):
     stdout: str
     stderr: str
     exception: str | None
+    final: str | None
 
 
 DriverMessage = TypeAdapter[Ready | Done](Ready | Done)
@@ -140,7 +141,7 @@ class DockerCodeSession:
         if reply is None:
             raise RuntimeError("the code session ended while the code was running")
         if isinstance(reply, Done):
-            return CodeResult(reply.stdout, reply.stderr, reply.exception)
+            return CodeResult(reply.stdout, reply.stderr, reply.exception, reply.final)
         raise RuntimeError(f"the code session sent {reply.type!r}, not 'done'")
 
     def close(self) -> None:

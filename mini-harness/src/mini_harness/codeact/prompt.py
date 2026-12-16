@@ -19,5 +19,8 @@ def code_prompt(network: bool) -> str:
         f"{packages}\n"
         "Print only what you need. If code fails, read the error and fix it.\n"
         "When you are done, reply without a run block. "
+        "You can also finish by calling FINAL(answer) in Python, which is useful "
+        "when the code computed the answer. Whatever that block prints is shown "
+        "to the user above the answer.\n"
         "Only report results you have seen."
     )

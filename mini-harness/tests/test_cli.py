@@ -19,6 +19,7 @@ from tests.fakes import (
     FakeCodeSession,
     FakeSandbox,
     FakeSearch,
+    ReasoningModel,
     ScriptedModel,
     StreamingModel,
     call_tools,
@@ -600,7 +601,7 @@ def test_codeact_mode_runs_the_models_code_in_the_code_container_only(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    fake_code_docker.results = [CodeResult("1024\n", "", None)]
+    fake_code_docker.results = [CodeResult("1024\n", "", None, None)]
     model = ScriptedModel(
         [
             ends_normally("Compute.\n```python run\nprint(2**10)\n```"),
@@ -687,3 +688,68 @@ def test_codeact_mode_refuses_a_workspace_with_git(
 
     assert code == 1
     assert fake_code_docker.starts == []
+
+
+def test_codeact_mode_shows_each_block_and_its_result(
+    tmp_path: Path,
+    fake_code_docker: FakeCodeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    fake_code_docker.results = [CodeResult("1024\n", "", None, None)]
+    model = ScriptedModel(
+        [ends_normally("Compute.\n```python run\nprint(2**10)\n```"), "ok"]
+    )
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
+
+    assert "[run] python, 1 line\n      stdout: 1024\n" in capsys.readouterr().out
+
+
+def test_codeact_mode_prints_a_final_answer_once(
+    tmp_path: Path,
+    fake_code_docker: FakeCodeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    fake_code_docker.results = [CodeResult("", "", None, "the answer")]
+    model = ScriptedModel(
+        [ends_normally("Done.\n```python run\nFINAL('the answer')\n```")]
+    )
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
+
+    assert capsys.readouterr().out.endswith("[run] python, 1 line\nthe answer\n")
+
+
+def streams_reasoning(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = ReasoningModel(
+        messages=iter([]), streaming=True, reasoning="Thinking.", answer="Done."
+    )
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+
+
+def test_codeact_mode_shows_the_reasoning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    streams_reasoning(monkeypatch)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
+
+    assert capsys.readouterr().out == "Thinking.\nDone.\n"
+
+
+def test_react_mode_does_not_show_the_reasoning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    streams_reasoning(monkeypatch)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "go"])
+
+    assert capsys.readouterr().out == "Done.\n"

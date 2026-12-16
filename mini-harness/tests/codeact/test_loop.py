@@ -5,10 +5,21 @@ from mini_harness.agent.steps import CUT_OFF
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.codeact.observation import is_observation
 from mini_harness.sandbox.base import CodeResult
-from tests.fakes import FakeCodeSession, ScriptedModel, ends_normally, finished_with
+from tests.fakes import (
+    FakeCodeSession,
+    FakeProgress,
+    ScriptedModel,
+    ends_normally,
+    finished_with,
+)
 
 CONFIG: RunnableConfig = {"configurable": {"thread_id": "test"}}
-NOTHING = CodeResult("", "", None)
+NOTHING = CodeResult("", "", None, None)
+
+
+def answers(final: str, stdout: str = "") -> CodeResult:
+    """The result of a block that called FINAL."""
+    return CodeResult(stdout, "", None, final)
 
 
 def ask(agent, text: str):
@@ -27,7 +38,7 @@ def observations(state) -> list[str]:
 def test_a_reply_without_a_block_ends_the_turn():
     model = ScriptedModel([ends_normally("hi")])
     session = FakeCodeSession([])
-    agent = build_code_agent(model, session, "be brief")
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
 
     state = ask(agent, "hello")
 
@@ -38,7 +49,7 @@ def test_a_reply_without_a_block_ends_the_turn():
 
 def test_the_prompt_is_sent_first_and_not_stored():
     model = ScriptedModel([ends_normally("hi")])
-    agent = build_code_agent(model, FakeCodeSession([]), "be brief")
+    agent = build_code_agent(model, FakeCodeSession([]), FakeProgress(), "be brief")
 
     state = ask(agent, "hello")
 
@@ -48,8 +59,8 @@ def test_the_prompt_is_sent_first_and_not_stored():
 
 def test_a_block_is_run_and_its_output_goes_back_to_the_model():
     model = ScriptedModel([run_block("print(2**10)"), ends_normally("It is 1024.")])
-    session = FakeCodeSession([CodeResult("1024\n", "", None)])
-    agent = build_code_agent(model, session, "be brief")
+    session = FakeCodeSession([CodeResult("1024\n", "", None, None)])
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
 
     state = ask(agent, "compute")
 
@@ -63,8 +74,8 @@ def test_a_block_is_run_and_its_output_goes_back_to_the_model():
 def test_a_traceback_goes_back_to_the_model():
     traceback = "Traceback (most recent call last):\nZeroDivisionError"
     model = ScriptedModel([run_block("1/0"), ends_normally("Fixed.")])
-    session = FakeCodeSession([CodeResult("", "", traceback)])
-    agent = build_code_agent(model, session, "be brief")
+    session = FakeCodeSession([CodeResult("", "", traceback, None)])
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
 
     ask(agent, "divide")
 
@@ -76,8 +87,8 @@ def test_several_blocks_in_a_reply_run_in_order_and_come_back_together():
         "```python run\na = 1\n```\nThen:\n```python run\nprint(a)\n```"
     )
     model = ScriptedModel([reply, ends_normally("done")])
-    session = FakeCodeSession([NOTHING, CodeResult("1\n", "", None)])
-    agent = build_code_agent(model, session, "be brief")
+    session = FakeCodeSession([NOTHING, CodeResult("1\n", "", None, None)])
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
 
     state = ask(agent, "go")
 
@@ -90,7 +101,7 @@ def test_a_block_with_a_problem_is_not_run_and_the_model_is_told():
     reply = ends_normally("Try:\n```python run\nprint(1)")
     model = ScriptedModel([reply, ends_normally("Sorry.")])
     session = FakeCodeSession([])
-    agent = build_code_agent(model, session, "be brief")
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
 
     state = ask(agent, "go")
 
@@ -106,7 +117,7 @@ def test_a_reply_cut_off_by_the_output_limit_runs_nothing():
     )
     model = ScriptedModel([cut_off, ends_normally("In pieces then.")])
     session = FakeCodeSession([])
-    agent = build_code_agent(model, session, "be brief")
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
 
     state = ask(agent, "go")
 
@@ -120,7 +131,7 @@ def test_a_reply_that_ended_unexpectedly_runs_nothing():
     )
     model = ScriptedModel([odd, ends_normally("ok")])
     session = FakeCodeSession([])
-    agent = build_code_agent(model, session, "be brief")
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
 
     state = ask(agent, "go")
 
@@ -131,7 +142,7 @@ def test_a_reply_that_ended_unexpectedly_runs_nothing():
 def test_a_cut_off_reply_without_a_block_just_ends_the_turn():
     cut_off = AIMessage("An answer that", response_metadata=finished_with("length"))
     model = ScriptedModel([cut_off])
-    agent = build_code_agent(model, FakeCodeSession([]), "be brief")
+    agent = build_code_agent(model, FakeCodeSession([]), FakeProgress(), "be brief")
 
     state = ask(agent, "go")
 
@@ -142,7 +153,7 @@ def test_a_cut_off_reply_without_a_block_just_ends_the_turn():
 def test_the_step_limit_counts_replies_not_observations():
     model = ScriptedModel([run_block("pass") for _ in range(5)])
     session = FakeCodeSession([NOTHING] * 5)
-    agent = build_code_agent(model, session, "be brief", max_steps=3)
+    agent = build_code_agent(model, session, FakeProgress(), "be brief", max_steps=3)
 
     state = ask(agent, "loop")
 
@@ -154,9 +165,196 @@ def test_the_step_limit_counts_replies_not_observations():
 def test_a_new_question_starts_a_new_count():
     model = ScriptedModel([run_block("pass") for _ in range(4)])
     session = FakeCodeSession([NOTHING] * 4)
-    agent = build_code_agent(model, session, "be brief", max_steps=2)
+    agent = build_code_agent(model, session, FakeProgress(), "be brief", max_steps=2)
 
     ask(agent, "first")
     ask(agent, "second")
 
     assert len(model.received) == 4
+
+
+# --- progress ---
+
+
+def test_progress_is_told_about_each_block_and_its_result():
+    result = CodeResult("1\n", "", None, None)
+    model = ScriptedModel([run_block("print(1)"), ends_normally("ok")])
+    progress = FakeProgress()
+    agent = build_code_agent(model, FakeCodeSession([result]), progress, "be brief")
+
+    ask(agent, "go")
+
+    assert progress.events == [
+        ("started", "python", "print(1)"),
+        ("finished", result),
+    ]
+
+
+def test_a_block_with_a_problem_is_only_reported_as_finished():
+    model = ScriptedModel([ends_normally("Try:\n```python run\nprint(1)"), "ok"])
+    progress = FakeProgress()
+    agent = build_code_agent(model, FakeCodeSession([]), progress, "be brief")
+
+    ask(agent, "go")
+
+    [(event, result)] = progress.events
+    assert event == "finished"
+    assert "not closed" in result.exception
+
+
+# --- FINAL ---
+
+
+def test_final_ends_the_turn_with_the_value_as_the_answer():
+    model = ScriptedModel([run_block("FINAL({'a': 1})")])
+    session = FakeCodeSession([answers("{'a': 1}")])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, progress, "be brief")
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 1
+    assert state["messages"][-1].content == "{'a': 1}"
+    assert isinstance(state["messages"][-1], AIMessage)
+    assert progress.events == [
+        ("started", "python", "FINAL({'a': 1})"),
+        ("answered", "{'a': 1}"),
+    ]
+
+
+def test_final_in_the_first_block_leaves_no_two_assistant_messages_in_a_row():
+    model = ScriptedModel([run_block("FINAL(1)")])
+    agent = build_code_agent(
+        model, FakeCodeSession([answers("1")]), FakeProgress(), "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    kinds = [type(message) for message in state["messages"]]
+    assert kinds == [HumanMessage, AIMessage, HumanMessage, AIMessage]
+    assert is_observation(state["messages"][2])
+
+
+def test_the_block_that_called_final_is_in_the_observation():
+    model = ScriptedModel([run_block("print('table')\nFINAL(1)")])
+    session = FakeCodeSession([answers("1", stdout="table\n")])
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
+
+    state = ask(agent, "go")
+
+    [seen] = observations(state)
+    assert "<stdout>table\n</stdout>" in seen
+
+
+def test_later_blocks_in_the_reply_are_skipped_after_final():
+    reply = ends_normally(
+        "```python run\nFINAL(1)\n```\n```python run\nprint('never')\n```"
+    )
+    session = FakeCodeSession([answers("1")])
+    agent = build_code_agent(
+        ScriptedModel([reply]), session, FakeProgress(), "be brief"
+    )
+
+    ask(agent, "go")
+
+    assert session.runs == [("python", "FINAL(1)")]
+
+
+def test_blocks_before_the_final_block_still_run_and_are_reported():
+    reply = ends_normally("```python run\nx = 1\n```\n```python run\nFINAL(x)\n```")
+    session = FakeCodeSession([NOTHING, answers("1")])
+    agent = build_code_agent(
+        ScriptedModel([reply]), session, FakeProgress(), "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    [seen] = observations(state)
+    assert seen.count("<execution>") == 2
+
+
+def test_text_printed_by_the_final_block_is_shown_above_the_answer():
+    model = ScriptedModel([run_block("print('table')\nFINAL('answer')")])
+    session = FakeCodeSession([answers("answer", stdout="table")])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, progress, "be brief")
+
+    state = ask(agent, "go")
+
+    assert ("answered", "table\nanswer") in progress.events
+    assert state["messages"][-1].content == "table\nanswer"
+
+
+def test_a_final_block_with_nothing_to_show_says_so():
+    model = ScriptedModel([run_block("FINAL()")])
+    session = FakeCodeSession([answers("", stdout="\n")])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, progress, "be brief")
+
+    state = ask(agent, "go")
+
+    nothing = "(FINAL was called with no answer)"
+    assert ("answered", nothing) in progress.events
+    assert state["messages"][-1].content == nothing
+
+
+def test_a_long_answer_is_shown_whole_and_stored_shortened():
+    long_answer = "H" + "a" * 30_000 + "T"
+    model = ScriptedModel([run_block("FINAL(...)")])
+    session = FakeCodeSession([answers(long_answer)])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, progress, "be brief")
+
+    state = ask(agent, "go")
+
+    assert ("answered", long_answer) in progress.events
+    stored = state["messages"][-1].content
+    assert len(stored) < 21_000
+    assert stored.startswith("Haaa")
+    assert stored.endswith("aaT")
+    assert "characters cut" in stored
+
+
+def test_final_at_the_step_limit_still_ends_the_turn_with_the_answer():
+    model = ScriptedModel([run_block("FINAL(1)")])
+    agent = build_code_agent(
+        model,
+        FakeCodeSession([answers("1")]),
+        FakeProgress(),
+        "be brief",
+        max_steps=1,
+    )
+
+    state = ask(agent, "go")
+
+    assert state["messages"][-1].content == "1"
+
+
+def test_a_new_question_after_final_works():
+    model = ScriptedModel([run_block("FINAL(1)"), ends_normally("hi")])
+    agent = build_code_agent(
+        model, FakeCodeSession([answers("1")]), FakeProgress(), "be brief"
+    )
+
+    ask(agent, "first")
+    state = ask(agent, "second")
+
+    assert state["messages"][-1].content == "hi"
+    assert len(model.received) == 2
+
+
+def test_a_run_block_inside_the_reasoning_is_never_run():
+    reply = AIMessage(
+        "All done.",
+        additional_kwargs={"reasoning_content": "```python run\nprint(1)\n```"},
+        response_metadata=finished_with("stop"),
+    )
+    session = FakeCodeSession([])
+    agent = build_code_agent(
+        ScriptedModel([reply]), session, FakeProgress(), "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    assert session.runs == []
+    assert state["messages"][-1].content == "All done."

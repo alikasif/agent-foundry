@@ -1,29 +1,66 @@
-from typing import Literal
+from typing import Literal, Protocol
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import MessagesState
 
-from mini_harness.agent.steps import StateUpdate, unfinished
+from mini_harness.agent.steps import StateUpdate, shorten, unfinished
+from mini_harness.agent.text import clean_text
 from mini_harness.codeact.blocks import Block, find_blocks
 from mini_harness.codeact.observation import is_observation, observation
 from mini_harness.sandbox.base import CodeResult, CodeSession
 
+NO_ANSWER = "(FINAL was called with no answer)"
 
-def code_step(state: MessagesState, session: CodeSession) -> StateUpdate:
-    """Run the blocks in the last reply, in order, and show the model the results."""
+
+class Progress(Protocol):
+    """Told what the code step is doing, as it happens."""
+
+    def started(self, language: str, code: str) -> None: ...
+
+    def finished(self, result: CodeResult) -> None: ...
+
+    def answered(self, text: str) -> None: ...
+
+
+def code_step(
+    state: MessagesState, session: CodeSession, progress: Progress
+) -> StateUpdate:
+    """Run the blocks in the last reply in order, and show the model the results.
+
+    A block that calls FINAL ends the step: the later blocks are skipped, and the
+    answer follows the results, so that two replies never follow each other.
+    """
     reply = state["messages"][-1]
     assert isinstance(reply, AIMessage)  # after_model only routes here after a reply
     if reason := unfinished(reply):
-        return {"messages": [observation([CodeResult("", "", reason)])]}
-    results = [run_block(block, session) for block in find_blocks(reply.text)]
+        return {"messages": [observation([CodeResult("", "", reason, None)])]}
+    results: list[CodeResult] = []
+    for block in find_blocks(reply.text):
+        results.append(run_block(block, session, progress))
+        if results[-1].final is not None:
+            answer = clean_text(answer_text(results[-1]))
+            progress.answered(answer)
+            return {"messages": [observation(results), AIMessage(shorten(answer))]}
     return {"messages": [observation(results)]}
 
 
-def run_block(block: Block, session: CodeSession) -> CodeResult:
+def run_block(block: Block, session: CodeSession, progress: Progress) -> CodeResult:
     """Run one block. A block with a problem is not run; the problem is the result."""
     if block.problem:
-        return CodeResult("", "", block.problem)
-    return session.run(block.language, block.code)
+        result = CodeResult("", "", block.problem, None)
+        progress.finished(result)
+        return result
+    progress.started(block.language, block.code)
+    result = session.run(block.language, block.code)
+    if result.final is None:
+        progress.finished(result)
+    return result
+
+
+def answer_text(result: CodeResult) -> str:
+    """What the user is shown: what the block printed, then what FINAL was given."""
+    parts = [part for part in (result.stdout, result.final) if part and part.strip()]
+    return "\n".join(parts) or NO_ANSWER
 
 
 def after_model(state: MessagesState) -> Literal["code", "__end__"]:
@@ -35,7 +72,9 @@ def after_model(state: MessagesState) -> Literal["code", "__end__"]:
 
 
 def after_code(state: MessagesState, max_steps: int) -> Literal["model", "__end__"]:
-    """Go back to the model, unless this question has already used all its steps."""
+    """Go back to the model, unless there is an answer or all the steps are used."""
+    if isinstance(state["messages"][-1], AIMessage):
+        return "__end__"  # a block called FINAL
     steps = 0
     for message in reversed(state["messages"]):
         if isinstance(message, HumanMessage) and not is_observation(message):
