@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
 RUN_WORD = "run"
+MAX_EXTRA_INDENT = 3  # a closing fence may be indented this much more
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,8 @@ def find_blocks(reply: str) -> list[Block]:
     it looks. A block with a problem is returned too, so the model can be told.
     """
     blocks = []
-    lines = iter(reply.splitlines())
+    # Not splitlines(): it also splits on characters that can be part of the code.
+    lines = iter(re.split(r"\r?\n", reply))
     for line in lines:
         fence = opening_fence(line)
         if fence is None:
@@ -64,9 +66,18 @@ def read_body(lines: Iterator[str], fence: Fence) -> tuple[list[str], bool]:
 
 
 def closes(line: str, fence: Fence) -> bool:
-    """A closing fence repeats the opening character, at least as many times."""
+    """A closing fence repeats the opening character, at least as many times.
+
+    It may not be indented much more than the opening one, or an indented fence
+    line inside the code, such as in a string, would end the block.
+    """
     text = line.strip()
-    return len(text) >= len(fence.marker) and text == fence.marker[0] * len(text)
+    indent = len(line) - len(line.lstrip())
+    return (
+        indent <= fence.indent + MAX_EXTRA_INDENT
+        and len(text) >= len(fence.marker)
+        and text == fence.marker[0] * len(text)
+    )
 
 
 def block_from(fence: Fence, body: list[str], closed: bool) -> Block | None:

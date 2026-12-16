@@ -84,3 +84,40 @@ def test_a_block_that_is_fine_has_no_problem():
     [block] = find_blocks("```python run\nprint(1)\n```")
 
     assert block.problem is None
+
+
+def test_unusual_line_breaks_inside_code_are_kept():
+    code = 'a = "x\u2028y\x0cz\x85w"'
+    reply = f"```python run\n{code}\n```"
+
+    assert find_blocks(reply) == [Block("python", code)]
+
+
+def test_a_line_break_that_only_looks_like_one_does_not_close_an_example():
+    reply = "````\nexample\u2028````\n```python run\nprint(1)\n```\n````"
+
+    assert find_blocks(reply) == []
+
+
+def test_windows_line_endings_are_removed_from_the_code():
+    assert find_blocks("```python run\r\nprint(1)\r\n```\r\n") == [
+        Block("python", "print(1)")
+    ]
+
+
+def test_a_fence_line_indented_deeper_inside_code_does_not_end_the_block():
+    code = 's = 1\n# see:\n    ```\nprint("after")'
+
+    assert find_blocks(f"```python run\n{code}\n```") == [Block("python", code)]
+
+
+def test_a_fence_line_inside_a_string_in_the_code_does_not_end_the_block():
+    code = 's = """\n    ```\n"""\nprint(s)'
+
+    assert find_blocks(f"```python run\n{code}\n```") == [Block("python", code)]
+
+
+def test_a_closing_fence_may_be_indented_up_to_three_spaces_more():
+    reply = "```python run\nprint(1)\n   ```"
+
+    assert find_blocks(reply) == [Block("python", "print(1)")]

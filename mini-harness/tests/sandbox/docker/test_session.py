@@ -40,7 +40,7 @@ def fake_driver(script: str) -> Iterator[Link]:
         [sys.executable, "-c", script],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     ) as process:
         link = Link(process)
         try:
@@ -85,6 +85,42 @@ def test_a_line_over_ten_megabytes_is_an_error():
     script = f"print('x' * {TEN_MB + 10})"
     with fake_driver(script) as link, pytest.raises(RuntimeError, match="10 MB"):
         link.receive()
+
+
+def test_a_driver_that_floods_the_link_cannot_fill_the_hosts_memory(tmp_path: Path):
+    progress = tmp_path / "progress"
+    script = f"""
+import sys
+while True:
+    sys.stdout.write("x" * 1_000_000 + "\\n")
+    sys.stdout.flush()
+    open({str(progress)!r}, "a").write("line\\n")
+"""
+    with fake_driver(script) as link:
+        time.sleep(1)
+        written = len(progress.read_text().splitlines())
+        closer = threading.Thread(target=link.close)
+        closer.start()
+        closer.join(timeout=10)
+
+        assert written < 20  # the host stops reading when it has enough queued
+        assert not closer.is_alive()
+
+
+def test_noisy_output_before_ready_is_a_start_error_and_not_a_hang():
+    script = (
+        "import sys\nsys.stderr.write('x' * 300_000)\nprint('{\"type\": \"ready\"}')"
+    )
+    with fake_driver(script) as link, pytest.raises(SandboxStartError):
+        link.wait_until_ready()
+
+
+def test_a_driver_that_ends_before_it_is_ready_is_a_start_error():
+    with (
+        fake_driver("pass") as link,
+        pytest.raises(SandboxStartError, match="did not start"),
+    ):
+        link.wait_until_ready()
 
 
 def test_the_end_of_output_is_none():
@@ -237,7 +273,7 @@ def test_output_that_fills_the_disk_does_not_leak_into_the_next_block(
 
     assert full.exception is not None
     assert len(full.stdout) <= TEN_MB
-    assert after == CodeResult("next 5\n", "", None)
+    assert after == CodeResult("next 5\n", "", None)  # no leftovers, no noise
 
 
 @pytest.mark.docker
@@ -257,6 +293,98 @@ def test_there_is_no_network(session: DockerCodeSession):
 
     assert result.exception is not None
     assert "OSError" in result.exception
+
+
+@pytest.mark.docker
+def test_annotations_in_the_code_are_not_turned_into_strings(
+    session: DockerCodeSession,
+):
+    result = session.run("python", "def f(x: int): pass\nprint(f.__annotations__)")
+
+    assert result.stdout == "{'x': <class 'int'>}\n"
+
+
+@pytest.mark.docker
+def test_type_hints_find_a_class_defined_in_the_code(session: DockerCodeSession):
+    code = """\
+import typing
+from dataclasses import dataclass
+
+class A: pass
+
+@dataclass
+class B:
+    a: A
+
+print(typing.get_type_hints(B)['a'].__name__)
+"""
+
+    assert session.run("python", code) == CodeResult("A\n", "", None)
+
+
+@pytest.mark.docker
+def test_a_function_defined_in_the_code_can_run_in_a_pool(session: DockerCodeSession):
+    code = """\
+from multiprocessing import Pool
+
+def double(x):
+    return x * 2
+
+with Pool(2) as pool:
+    print(pool.map(double, [1, 2]))
+"""
+
+    assert session.run("python", code) == CodeResult("[2, 4]\n", "", None)
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "sys.stdout.close()",
+        "sys.stdout = None",
+        "sys.stdout = io.StringIO()",
+        "sys.stderr = None",
+        "os.remove('/output/stdout')",
+    ],
+)
+def test_damaging_the_output_streams_only_affects_that_block(
+    damage: str, session: DockerCodeSession
+):
+    session.run("python", "x = 1")
+
+    session.run("python", f"import io, os, sys\n{damage}\nprint('lost')")
+
+    assert session.run("python", "print('fine', x)") == CodeResult("fine 1\n", "", None)
+
+
+@pytest.mark.docker
+def test_a_workspace_file_named_like_a_standard_module_does_not_stop_the_start(
+    tmp_path: Path, session: DockerCodeSession
+):
+    (tmp_path / "json.py").write_text("raise RuntimeError('shadowed')")
+    (tmp_path / "queue.py").write_text("raise RuntimeError('shadowed')")
+
+    assert session.run("python", "print(1)") == CodeResult("1\n", "", None)
+
+
+@pytest.mark.docker
+def test_the_code_can_import_modules_from_the_workspace(
+    tmp_path: Path, session: DockerCodeSession
+):
+    (tmp_path / "helper.py").write_text("VALUE = 7")
+
+    assert session.run("python", "import helper\nprint(helper.VALUE)").stdout == "7\n"
+
+
+@pytest.mark.docker
+def test_a_child_made_by_fork_does_not_go_on_serving_the_link(
+    session: DockerCodeSession,
+):
+    session.run("python", "import os\nos.fork()\nprint('forked')")
+
+    assert session.run("python", "print('one')") == CodeResult("one\n", "", None)
+    assert session.run("python", "print('two')") == CodeResult("two\n", "", None)
 
 
 @pytest.mark.docker

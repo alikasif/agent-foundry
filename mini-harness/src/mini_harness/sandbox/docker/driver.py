@@ -7,10 +7,12 @@ gets one JSON line back for each: the output of the block and what went wrong.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import traceback
+import types
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
@@ -18,20 +20,24 @@ from typing import Any, TextIO
 # Output of the code goes to files, not pipes, so that programs the code starts
 # are captured too. /output is a small in-memory disk, which caps endless output.
 OUTPUT_FILES = {1: Path("/output/stdout"), 2: Path("/output/stderr")}
+WORKSPACE = "/workspace"
 FIELD_LIMIT = 200_000  # characters sent back for each of stdout, stderr, exception
+DRIVER_PID = os.getpid()
 
-# The variables of the code. They are not this file's own, so the code cannot
-# reach the link to the host.
-namespace: dict[str, Any] = {"__name__": "__main__"}
+# The code runs in a real `__main__` module, as it would under plain Python.
+# The code can still reach the link to the host, which is why the host trusts
+# nothing it receives.
+main_module = types.ModuleType("__main__")
+sys.modules["__main__"] = main_module
 
 
 def main() -> None:
     """Tell the host we are ready, then run each block it sends."""
     link_in = os.fdopen(os.dup(0), encoding="utf-8")
     link_out = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    os.chdir(WORKSPACE)  # after the imports: see the --workdir of the host
     send(link_out, {"type": "ready"})
     redirect(0, os.devnull, os.O_RDONLY)  # input() in the code reaches end of file
-    park_output()
     for line in link_in:
         send(link_out, run_request(json.loads(line)))
 
@@ -46,14 +52,30 @@ def run_request(request: dict[str, str]) -> dict[str, Any]:
     """Run one block and describe what it did."""
     for fd, path in OUTPUT_FILES.items():
         redirect(fd, path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
-    problems = [run_code(request["language"], request["code"]), finish_output()]
-    exception = "\n".join(problem for problem in problems if problem)
+    # New streams for each block, so what the code does to them ends with the block.
+    # They write straight to the file, so nothing is left in a buffer afterwards.
+    sys.stdout, sys.stderr = (open_stream(fd) for fd in OUTPUT_FILES)
+    exception = run_code(request["language"], request["code"])
+    if os.getpid() != DRIVER_PID:
+        os._exit(0)  # a child made by fork() must not go on serving the link
     return {
         "type": "done",
         "stdout": keep_ends(read_text(OUTPUT_FILES[1])),
         "stderr": keep_ends(read_text(OUTPUT_FILES[2])),
         "exception": keep_ends(exception) if exception else None,
     }
+
+
+def open_stream(fd: int) -> TextIO:
+    """A text stream that writes to file descriptor `fd` as soon as it is written.
+
+    A character that cannot be encoded, such as a lone surrogate, is written as an
+    escape instead of raising an error.
+    """
+    raw = io.FileIO(fd, "w", closefd=False)
+    return io.TextIOWrapper(
+        raw, encoding="utf-8", errors="backslashreplace", write_through=True
+    )
 
 
 def run_code(language: str, code: str) -> str | None:
@@ -68,8 +90,10 @@ def run_code(language: str, code: str) -> str | None:
 def run_python(code: str) -> str | None:
     """Run Python code in the kept variables, as the `<code>` file."""
     try:
-        exec(compile(code, "<code>", "exec"), namespace)  # noqa: S102
-    except BaseException as error:  # noqa: BLE001 - the code can raise anything
+        # dont_inherit: this file's `from __future__` must not change the code.
+        compiled = compile(code, "<code>", "exec", dont_inherit=True)
+        exec(compiled, main_module.__dict__)  # noqa: S102
+    except BaseException as error:  # noqa: BLE001 - even SystemExit
         # The first frame of the traceback is the exec line above. Skip it.
         frames = error.__traceback__.tb_next if error.__traceback__ else None
         return "".join(traceback.format_exception(type(error), error, frames))
@@ -77,32 +101,6 @@ def run_python(code: str) -> str | None:
 
 
 RUNNERS: dict[str, Callable[[str], str | None]] = {"python": run_python}
-
-
-def finish_output() -> str | None:
-    """Write out what the code printed, then stop writing to the files.
-
-    Returns a note when some output could not be written because /output is full.
-    The text that did not fit stays in Python's buffer. Flushing a second time,
-    with the output pointed at /dev/null, throws it away, so it cannot appear in
-    the output of the next block.
-    """
-    note = None
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.flush()
-        except OSError as error:
-            note = f"some output was lost: {error}"
-    park_output()
-    for stream in (sys.stdout, sys.stderr):
-        stream.flush()
-    return note
-
-
-def park_output() -> None:
-    """Send anything printed between blocks to /dev/null."""
-    for fd in OUTPUT_FILES:
-        redirect(fd, os.devnull, os.O_WRONLY)
 
 
 def redirect(fd: int, path: str | Path, flags: int) -> None:
@@ -113,8 +111,14 @@ def redirect(fd: int, path: str | Path, flags: int) -> None:
 
 
 def read_text(path: Path) -> str:
-    """Read a file the code wrote, replacing bytes that are not UTF-8."""
-    return path.read_text(encoding="utf-8", errors="replace")
+    """Read a file the code wrote, replacing bytes that are not UTF-8.
+
+    The code may have deleted the file; then it wrote nothing anyone can read.
+    """
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""
 
 
 def keep_ends(text: str) -> str:

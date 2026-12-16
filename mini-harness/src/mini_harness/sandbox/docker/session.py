@@ -19,10 +19,8 @@ from mini_harness.sandbox.docker.container import (
 # The driver is sent as an argument of `python3 -c`, so it works in any image that
 # has Python. Windows limits a command line to about 32,000 characters.
 DRIVER_SOURCE = Path(__file__).with_name("driver.py").read_text(encoding="utf-8")
-# Python writes the code's output as UTF-8, and prints a character it cannot
-# encode, such as a lone surrogate, as an escape instead of failing.
-PYTHON_ENCODING = "PYTHONIOENCODING=utf-8:backslashreplace"
 MAX_LINE_BYTES = 10 * 1024 * 1024
+QUEUED_LINES = 2  # the reader waits when this many lines are unread
 POLL_SECONDS = 0.2  # the longest the main thread waits before it can see Ctrl+C
 
 
@@ -53,12 +51,16 @@ class BadLine(RuntimeError):
 
 
 class Link:
-    """The pipes to the driver. Each message is one line of JSON."""
+    """The pipes to the driver. Each message is one line of JSON.
+
+    The code the driver runs can write to the link too, so nothing that arrives
+    on it is trusted: lines are limited in size and number, and checked.
+    """
 
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
-        assert process.stdin and process.stdout and process.stderr  # all are PIPE
+        assert process.stdin and process.stdout  # both are PIPE
         self._process = process
-        self._lines: queue.Queue[bytes] = queue.Queue()
+        self._lines: queue.Queue[bytes] = queue.Queue(maxsize=QUEUED_LINES)
         # A thread does the reading, as a blocked read cannot be interrupted by
         # Ctrl+C on Windows. The main thread waits on the queue instead.
         self._reader = threading.Thread(target=self._read, args=(process.stdout,))
@@ -95,20 +97,16 @@ class Link:
             # Docker's own errors, such as a missing python3, are plain text.
             raise SandboxStartError(bad.text) from bad
         if not isinstance(first, Ready):
-            self.close()
-            raise SandboxStartError(
-                self._complaint() or "the code driver did not start"
-            )
+            raise SandboxStartError("the code driver did not start")
 
     def close(self) -> None:
         """Kill the driver and wait for the reading thread to see its output end."""
         self._process.kill()
-        self._reader.join()
-
-    def _complaint(self) -> str:
-        """What the driver or docker wrote to stderr. Call it once they have ended."""
-        assert self._process.stderr  # it is a PIPE
-        return self._process.stderr.read().decode("utf-8", errors="replace").strip()
+        while self._reader.is_alive():
+            # The thread may be waiting for room in the full queue.
+            while not self._lines.empty():
+                self._lines.get_nowait()
+            self._reader.join(timeout=0.05)
 
     def _read(self, stdout: IO[bytes]) -> None:
         while line := stdout.readline(MAX_LINE_BYTES + 1):
@@ -155,13 +153,15 @@ class DockerCodeSession:
         name = self._stack.enter_context(
             running_container(self._docker, self._workspace, self._image, self._network)
         )
+        # The driver starts in / so that its own imports cannot pick up a module of
+        # the same name from the workspace, such as json.py. It then moves itself.
         process = self._stack.enter_context(
             subprocess.Popen(
-                [self._docker, "exec", "-i", "-e", PYTHON_ENCODING]
+                [self._docker, "exec", "-i", "--workdir", "/"]
                 + [name, "python3", "-c", DRIVER_SOURCE],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.STDOUT,  # so a start error reaches the host
             )
         )
         link = Link(process)
