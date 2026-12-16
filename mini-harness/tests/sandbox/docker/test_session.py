@@ -1,4 +1,5 @@
 import _thread
+import re
 import subprocess
 import sys
 import threading
@@ -356,6 +357,50 @@ def test_damaging_the_output_streams_only_affects_that_block(
     session.run("python", f"import io, os, sys\n{damage}\nprint('lost')")
 
     assert session.run("python", "print('fine', x)") == CodeResult("fine 1\n", "", None)
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize("name", ["stdout", "stderr"])
+def test_putting_back_the_original_stream_still_shows_the_output(
+    name: str, session: DockerCodeSession
+):
+    code = f"""\
+import io, sys
+sys.{name} = io.StringIO()
+sys.{name} = sys.__{name}__
+print('visible', file=sys.{name})
+"""
+
+    result = session.run("python", code)
+    later = session.run("python", "print('later')")
+
+    assert (result.stdout, result.stderr)[name == "stderr"] == "visible\n"
+    assert later == CodeResult("later\n", "", None)
+
+
+@pytest.mark.docker
+def test_lines_printed_by_several_threads_arrive_whole(session: DockerCodeSession):
+    code = """\
+import threading
+
+def work(i):
+    for j in range(200):
+        print('line', i, j)
+
+threads = [threading.Thread(target=work, args=(i,)) for i in range(8)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+"""
+
+    lines = session.run("python", code).stdout.splitlines()
+
+    torn = [line for line in lines if not re.fullmatch(r"line \d \d+", line)]
+    assert len(lines) >= 1600
+    assert (
+        len(torn) < len(lines) / 100
+    )  # print is two writes, so a rare mix is possible
 
 
 @pytest.mark.docker

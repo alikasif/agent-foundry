@@ -14,6 +14,7 @@ import sys
 import traceback
 import types
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -53,9 +54,12 @@ def run_request(request: dict[str, str]) -> dict[str, Any]:
     for fd, path in OUTPUT_FILES.items():
         redirect(fd, path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
     # New streams for each block, so what the code does to them ends with the block.
-    # They write straight to the file, so nothing is left in a buffer afterwards.
-    sys.stdout, sys.stderr = (open_stream(fd) for fd in OUTPUT_FILES)
+    # The code may put back `sys.__stdout__`, so that is the new stream too.
+    stdout, stderr = (open_stream(fd) for fd in OUTPUT_FILES)
+    sys.stdout = sys.__stdout__ = stdout
+    sys.stderr = sys.__stderr__ = stderr
     exception = run_code(request["language"], request["code"])
+    flush(stdout, stderr)
     if os.getpid() != DRIVER_PID:
         os._exit(0)  # a child made by fork() must not go on serving the link
     return {
@@ -66,16 +70,25 @@ def run_request(request: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def open_stream(fd: int) -> TextIO:
-    """A text stream that writes to file descriptor `fd` as soon as it is written.
+def open_stream(fd: int) -> io.TextIOWrapper:
+    """A text stream that writes to file descriptor `fd`, a line at a time.
 
     A character that cannot be encoded, such as a lone surrogate, is written as an
-    escape instead of raising an error.
+    escape instead of raising an error. There is no buffer below it, and a stream
+    drops what it could not write, so nothing can reach a later block.
     """
     raw = io.FileIO(fd, "w", closefd=False)
     return io.TextIOWrapper(
-        raw, encoding="utf-8", errors="backslashreplace", write_through=True
+        raw, encoding="utf-8", errors="backslashreplace", line_buffering=True
     )
+
+
+def flush(*streams: io.TextIOWrapper) -> None:
+    """Write out the last line of each stream, if it has no line end."""
+    for stream in streams:
+        # OSError: /output is full. ValueError: the code closed the stream.
+        with suppress(OSError, ValueError):
+            stream.flush()
 
 
 def run_code(language: str, code: str) -> str | None:
