@@ -16,7 +16,7 @@ dependencies = [
 mini-harness = "mini_harness.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "pyright", "ruff", "types-requests"]
+dev = ["pyrefly", "pytest", "ruff", "types-requests"]
 
 [build-system]
 requires = ["hatchling"]
@@ -31,10 +31,9 @@ testpaths = ["tests"]
 addopts = "-m 'not docker'"
 markers = ["docker: needs a running Docker daemon"]
 
-[tool.pyright]
-include = ["src", "tests"]
-extraPaths = ["."]
-typeCheckingMode = "standard"
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+search-path = ["src", "."]
 
 [tool.ruff]
 src = ["src", "."]
