@@ -19,7 +19,9 @@ def build_agent(
     model: Model, tools: Sequence[BaseTool], prompt: str, max_steps: int = 30
 ) -> CompiledStateGraph:
     """The ReAct loop: model, then tools if it asked for any, then model again."""
-    graph = StateGraph(MessagesState)
+    # MessagesState is a TypedDict, which StateGraph accepts, but pyrefly does not
+    # match it to LangGraph's TypedDict protocols.
+    graph = StateGraph(MessagesState)  # pyrefly: ignore[bad-specialization]
     graph.add_node("model", partial(model_step, model=model, prompt=prompt))
     graph.add_node("tools", partial(tool_step, tools={t.name: t for t in tools}))
     graph.add_edge(START, "model")
