@@ -129,30 +129,48 @@ tests/
 class Model(Protocol):
     def invoke(self, messages: list[BaseMessage], /) -> AIMessage: ...
 
+
 StateUpdate = dict[str, list[BaseMessage]]
+
 
 def model_step(state: MessagesState, model: Model, prompt: str) -> StateUpdate: ...
 def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdate: ...
 def run_call(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage: ...
 def after_model(state: MessagesState) -> Literal["tools", "__end__"]: ...
-def after_tools(state: MessagesState, max_steps: int) -> Literal["model", "__end__"]: ...
-def shorten(text: str, limit: int = 20_000) -> str: ...   # keeps start and end, notes the cut
+def after_tools(
+    state: MessagesState, max_steps: int
+) -> Literal["model", "__end__"]: ...
+def shorten(
+    text: str, limit: int = 20_000
+) -> str: ...  # keeps start and end, notes the cut
+
 
 # agent/graph.py
-def build_agent(model: Model, tools: Sequence[BaseTool], prompt: str, max_steps: int = 30) -> CompiledStateGraph: ...
+def build_agent(
+    model: Model, tools: Sequence[BaseTool], prompt: str, max_steps: int = 30
+) -> CompiledStateGraph: ...
+
 
 # agent/prompt.py
 def system_prompt(network: bool) -> str: ...
 
+
 # model/openrouter.py
-def openrouter_model(model_id: str, tools: Sequence[BaseTool]) -> Runnable[LanguageModelInput, AIMessage]: ...
+def openrouter_model(
+    model_id: str, tools: Sequence[BaseTool]
+) -> Runnable[LanguageModelInput, AIMessage]: ...
+
 
 # workspace/paths.py
 class OutsideWorkspaceError(OSError): ...
+
+
 class Workspace:
     root: Path
+
     def __init__(self, root: Path) -> None: ...
-    def resolve(self, path: str) -> Path: ...             # raises OutsideWorkspaceError
+    def resolve(self, path: str) -> Path: ...  # raises OutsideWorkspaceError
+
 
 # sandbox/base.py
 @dataclass(frozen=True)
@@ -161,24 +179,38 @@ class CommandResult:
     output: str
     timed_out: bool
 
+
 class Sandbox(Protocol):
     def run(self, command: str, timeout: int) -> CommandResult: ...
 
+
 # sandbox/docker/container.py
-class SandboxStartError(RuntimeError): ...                # carries docker's own message
+class SandboxStartError(RuntimeError): ...  # carries docker's own message
+
+
 @dataclass(frozen=True)
-class DockerSandbox:                                      # implements Sandbox
+class DockerSandbox:  # implements Sandbox
     container: str
-    docker: str                                           # full path of the docker program
+    docker: str  # full path of the docker program
+
     def run(self, command: str, timeout: int) -> CommandResult: ...
 
+
 @contextmanager
-def docker_sandbox(workspace: Path, image: str, network: bool) -> Iterator[DockerSandbox]: ...
+def docker_sandbox(
+    workspace: Path, image: str, network: bool
+) -> Iterator[DockerSandbox]: ...
+
 
 # tools/errors.py
-class ToolError(Exception): ...                           # a failure the model should see
+class ToolError(Exception): ...  # a failure the model should see
+
+
 @contextmanager
-def file_errors(path: str) -> Iterator[None]: ...                  # OSError, UnicodeDecodeError -> ToolError
+def file_errors(
+    path: str,
+) -> Iterator[None]: ...  # OSError, UnicodeDecodeError -> ToolError
+
 
 # tools/registry.py
 @dataclass(frozen=True)
@@ -186,25 +218,37 @@ class ToolContext:
     workspace: Workspace
     sandbox: Sandbox
     search: SearchClient
+
+
 def build_tools(context: ToolContext) -> list[BaseTool]: ...
+
 
 # tools/*/
 def filesystem_tools(workspace: Workspace) -> list[BaseTool]: ...
 def edit_file_tool(workspace: Workspace) -> BaseTool: ...
-def replace_once(text: str, old: str, new: str) -> str: ...   # raises ToolError
+def replace_once(text: str, old: str, new: str) -> str: ...  # raises ToolError
 def bash_tool(sandbox: Sandbox) -> BaseTool: ...
+
+
 class SearchClient(Protocol):
     def search(self, query: str, *, max_results: int) -> dict[str, Any]: ...
+
+
 def web_search_tool(client: SearchClient) -> BaseTool: ...
+
 
 # terminal/
 def run_turn(agent: CompiledStateGraph, text: str) -> None: ...
-def chat(agent: CompiledStateGraph) -> None: ...          # until "exit" or end of input
+def chat(agent: CompiledStateGraph) -> None: ...  # until "exit" or end of input
+
+
 class Renderer:
     def token(self, text: str) -> None: ...
-    def model_done(self, message: AIMessage) -> None: ...   # tool calls, "(no reply)"
+    def model_done(self, message: AIMessage) -> None: ...  # tool calls, "(no reply)"
     def tool_result(self, message: ToolMessage) -> None: ...
-    def turn_done(self, stopped_at_limit: bool) -> None: ...   # limit notice, token totals
+    def turn_done(
+        self, stopped_at_limit: bool
+    ) -> None: ...  # limit notice, token totals
 ```
 
 **What the model sees**
