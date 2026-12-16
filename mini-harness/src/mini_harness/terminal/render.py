@@ -126,6 +126,9 @@ class CodePrinter:
         count = len(code.splitlines())
         print(f"[run] {language}, {count} {'line' if count == 1 else 'lines'}")
 
+    def refused(self, reason: str) -> None:
+        print(f"[not run] {reason}")
+
     def finished(self, result: CodeResult) -> None:
         parts = {
             "stdout": result.stdout,

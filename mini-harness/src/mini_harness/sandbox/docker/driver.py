@@ -22,7 +22,8 @@ from typing import Any, NamedTuple, NoReturn, TextIO
 # are captured too. /output is a small in-memory disk, which caps endless output.
 OUTPUT_FILES = {1: Path("/output/stdout"), 2: Path("/output/stderr")}
 WORKSPACE = "/workspace"
-FIELD_LIMIT = 200_000  # characters sent back for each of stdout, stderr, exception
+# characters sent back for each of stdout, stderr, exception and final
+FIELD_LIMIT = 200_000
 DRIVER_PID = os.getpid()
 
 # The code runs in a real `__main__` module, as it would under plain Python.
@@ -47,10 +48,10 @@ class Outcome(NamedTuple):
     final: str | None = None
 
 
-def FINAL(value: object = "") -> NoReturn:
-    """Give `value` as the answer to the user, and end the block."""
+def FINAL(answer: object = "") -> NoReturn:
+    """Give `answer` as the answer to the user, and end the block."""
     # str() is called here, so that a value it fails on is an ordinary error.
-    raise FinalCalled(str(value))
+    raise FinalCalled(str(answer))
 
 
 main_module.__dict__["FINAL"] = FINAL

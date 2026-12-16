@@ -1,6 +1,10 @@
 from langchain_core.messages import AIMessage, HumanMessage
 
-from mini_harness.codeact.observation import is_observation, observation
+from mini_harness.codeact.observation import (
+    STOP_SEQUENCE,
+    is_observation,
+    observation,
+)
 from mini_harness.sandbox.base import CodeResult
 
 
@@ -75,3 +79,10 @@ def test_a_part_at_the_limit_is_not_cut():
     text = observation([CodeResult("x" * 4_000, "", None, None)]).text
 
     assert "characters cut" not in text
+
+
+def test_the_stop_sequence_is_a_new_line_and_the_start_of_every_result():
+    text = observation([CodeResult("", "", None, None)]).text
+
+    assert STOP_SEQUENCE.startswith("\n")
+    assert text.startswith(STOP_SEQUENCE[1:])

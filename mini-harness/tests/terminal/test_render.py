@@ -220,6 +220,16 @@ def test_long_output_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
     assert len(line) < 100
 
 
+def test_a_block_that_was_not_run_has_its_own_heading(
+    capsys: pytest.CaptureFixture[str],
+):
+    CodePrinter().refused("unknown option 'timeout=5', so the block was not run")
+
+    assert capsys.readouterr().out == (
+        "[not run] unknown option 'timeout=5', so the block was not run\n"
+    )
+
+
 def test_the_answer_is_printed_in_full(capsys: pytest.CaptureFixture[str]):
     answer = "first\n" + "x" * 30_000 + "\nlast"
 

@@ -8,11 +8,12 @@ from langchain_openrouter import ChatOpenRouter
 
 
 def openrouter_model(
-    model_id: str, tools: Sequence[BaseTool] = ()
+    model_id: str, tools: Sequence[BaseTool] = (), stop: Sequence[str] = ()
 ) -> Runnable[LanguageModelInput, AIMessage]:
     """Reads OPENROUTER_API_KEY from the environment. Streams so tokens print live.
 
-    With no tools, the request offers none.
+    With no tools, the request offers none; with no stop sequences, it has none.
     """
     model = ChatOpenRouter(model=model_id, streaming=True)
-    return model.bind_tools(tools) if tools else model
+    bound = model.bind_tools(tools) if tools else model
+    return bound.bind(stop=list(stop)) if stop else bound

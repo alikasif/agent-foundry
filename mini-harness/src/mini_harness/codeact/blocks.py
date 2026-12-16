@@ -2,6 +2,8 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from mini_harness.codeact.observation import EXECUTION_OPEN
+
 FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
 RUN_WORD = "run"
 MAX_EXTRA_INDENT = 3  # a closing fence may be indented this much more
@@ -28,11 +30,14 @@ def find_blocks(reply: str) -> list[Block]:
 
     Anything inside another fence, such as a markdown example, is skipped, however
     it looks. A block with a problem is returned too, so the model can be told.
+    Reading stops at a line that starts a result, which the model has invented.
     """
     blocks = []
     # Not splitlines(): it also splits on characters that can be part of the code.
     lines = iter(re.split(r"\r?\n", reply))
     for line in lines:
+        if line.lstrip().startswith(EXECUTION_OPEN):
+            break
         fence = opening_fence(line)
         if fence is None:
             continue

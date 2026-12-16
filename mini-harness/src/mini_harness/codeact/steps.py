@@ -17,6 +17,8 @@ class Progress(Protocol):
 
     def started(self, language: str, code: str) -> None: ...
 
+    def refused(self, reason: str) -> None: ...
+
     def finished(self, result: CodeResult) -> None: ...
 
     def answered(self, text: str) -> None: ...
@@ -33,6 +35,7 @@ def code_step(
     reply = state["messages"][-1]
     assert isinstance(reply, AIMessage)  # after_model only routes here after a reply
     if reason := unfinished(reply):
+        progress.refused(reason)
         return {"messages": [observation([CodeResult("", "", reason, None)])]}
     results: list[CodeResult] = []
     for block in find_blocks(reply.text):
@@ -47,9 +50,8 @@ def code_step(
 def run_block(block: Block, session: CodeSession, progress: Progress) -> CodeResult:
     """Run one block. A block with a problem is not run; the problem is the result."""
     if block.problem:
-        result = CodeResult("", "", block.problem, None)
-        progress.finished(result)
-        return result
+        progress.refused(block.problem)
+        return CodeResult("", "", block.problem, None)
     progress.started(block.language, block.code)
     result = session.run(block.language, block.code)
     if result.final is None:
@@ -59,8 +61,12 @@ def run_block(block: Block, session: CodeSession, progress: Progress) -> CodeRes
 
 def answer_text(result: CodeResult) -> str:
     """What the user is shown: what the block printed, then what FINAL was given."""
-    parts = [part for part in (result.stdout, result.final) if part and part.strip()]
-    return "\n".join(parts) or NO_ANSWER
+    stdout, final = result.stdout, result.final or ""
+    if not final.strip():
+        return stdout if stdout.strip() else NO_ANSWER
+    if not stdout.strip():
+        return final
+    return stdout + ("" if stdout.endswith("\n") else "\n") + final
 
 
 def after_model(state: MessagesState) -> Literal["code", "__end__"]:

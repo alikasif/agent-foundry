@@ -11,6 +11,7 @@ from tavily import TavilyClient
 from mini_harness.agent.graph import build_agent
 from mini_harness.agent.prompt import system_prompt
 from mini_harness.codeact.graph import build_code_agent
+from mini_harness.codeact.observation import STOP_SEQUENCE
 from mini_harness.codeact.prompt import code_prompt
 from mini_harness.model.openrouter import openrouter_model
 from mini_harness.sandbox.docker.container import SandboxStartError, docker_sandbox
@@ -147,7 +148,7 @@ def run_codeact(args: argparse.Namespace, workspace: Workspace) -> None:
     """The CodeAct loop: the model writes Python that runs in a container."""
     with docker_code_session(workspace.root, args.image, args.network) as session:
         agent = build_code_agent(
-            openrouter_model(args.model),
+            openrouter_model(args.model, stop=[STOP_SEQUENCE]),
             session,
             CodePrinter(),
             code_prompt(args.network),

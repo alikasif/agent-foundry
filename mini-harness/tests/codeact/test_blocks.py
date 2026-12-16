@@ -121,3 +121,22 @@ def test_a_closing_fence_may_be_indented_up_to_three_spaces_more():
     reply = "```python run\nprint(1)\n   ```"
 
     assert find_blocks(reply) == [Block("python", "print(1)")]
+
+
+def test_blocks_after_an_invented_result_are_not_returned():
+    reply = (
+        "```python run\nprint(1)\n```\n"
+        "<execution>\n<stdout>1</stdout>\n</execution>\n"
+        "```python run\nprint(2)\n```"
+    )
+
+    assert find_blocks(reply) == [Block("python", "print(1)")]
+
+
+def test_execution_text_inside_a_fence_is_ordinary_code():
+    reply = "```python run\ntext = '\n<execution>\n'\n```\n```python run\nb\n```"
+
+    assert [block.code for block in find_blocks(reply)] == [
+        "text = '\n<execution>\n'",
+        "b",
+    ]

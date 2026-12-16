@@ -581,3 +581,8 @@ def test_a_long_final_keeps_its_head_and_tail(session: DockerCodeSession):
     assert result.final.startswith("Haaa")
     assert result.final.endswith("aaT")
     assert "characters cut" in result.final
+
+
+@pytest.mark.docker
+def test_final_takes_its_value_by_the_name_answer(session: DockerCodeSession):
+    assert session.run("python", "FINAL(answer=42)").final == "42"

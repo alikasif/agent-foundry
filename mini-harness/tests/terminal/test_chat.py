@@ -178,8 +178,8 @@ def test_a_final_answer_is_printed_once_after_what_the_block_printed(
     run_turn(agent, "go")
 
     out = capsys.readouterr().out
-    assert out.endswith("[run] python, 2 lines\ntable\n\nanswer\n")
-    assert out.count("table\n\nanswer") == 1
+    assert out.endswith("[run] python, 2 lines\ntable\nanswer\n")
+    assert out.count("table\nanswer") == 1
 
 
 def test_a_final_answer_at_the_step_limit_is_not_reported_as_cut_short(

@@ -65,6 +65,9 @@ class FakeProgress:
     def finished(self, result: CodeResult) -> None:
         self.events.append(("finished", result))
 
+    def refused(self, reason: str) -> None:
+        self.events.append(("refused", reason))
+
     def answered(self, text: str) -> None:
         self.events.append(("answered", text))
 

@@ -190,16 +190,45 @@ def test_progress_is_told_about_each_block_and_its_result():
     ]
 
 
-def test_a_block_with_a_problem_is_only_reported_as_finished():
+def test_a_block_with_a_problem_is_only_reported_as_refused():
     model = ScriptedModel([ends_normally("Try:\n```python run\nprint(1)"), "ok"])
     progress = FakeProgress()
     agent = build_code_agent(model, FakeCodeSession([]), progress, "be brief")
 
     ask(agent, "go")
 
-    [(event, result)] = progress.events
-    assert event == "finished"
-    assert "not closed" in result.exception
+    [(event, reason)] = progress.events
+    assert event == "refused"
+    assert "not closed" in reason
+
+
+def test_a_reply_that_ended_unfinished_is_reported_as_refused():
+    cut_off = AIMessage(
+        "Let me:\n```python run\nprint(1)\n```",
+        response_metadata=finished_with("length"),
+    )
+    model = ScriptedModel([cut_off, ends_normally("In pieces then.")])
+    progress = FakeProgress()
+    agent = build_code_agent(model, FakeCodeSession([]), progress, "be brief")
+
+    ask(agent, "go")
+
+    assert progress.events == [("refused", CUT_OFF)]
+
+
+def test_blocks_after_an_invented_result_are_not_run():
+    reply = ends_normally(
+        "```python run\nprint(1)\n```\n<execution>\n<stdout>2</stdout>\n"
+        "</execution>\n```python run\nprint(3)\n```"
+    )
+    session = FakeCodeSession([CodeResult("1\n", "", None, None)])
+    agent = build_code_agent(
+        ScriptedModel([reply, "ok"]), session, FakeProgress(), "be brief"
+    )
+
+    ask(agent, "go")
+
+    assert session.runs == [("python", "print(1)")]
 
 
 # --- FINAL ---
@@ -283,6 +312,17 @@ def test_text_printed_by_the_final_block_is_shown_above_the_answer():
 
     assert ("answered", "table\nanswer") in progress.events
     assert state["messages"][-1].content == "table\nanswer"
+
+
+def test_one_newline_separates_printed_text_that_already_ends_a_line():
+    model = ScriptedModel([run_block("print('table')\nFINAL('answer')")])
+    session = FakeCodeSession([answers("answer", stdout="table\n")])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, progress, "be brief")
+
+    ask(agent, "go")
+
+    assert ("answered", "table\nanswer") in progress.events
 
 
 def test_a_final_block_with_nothing_to_show_says_so():

@@ -13,6 +13,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from mini_harness import cli
+from mini_harness.codeact.observation import STOP_SEQUENCE
 from mini_harness.sandbox.base import CodeResult, CodeSession, CommandResult, Sandbox
 from mini_harness.sandbox.docker.container import SandboxStartError
 from tests.fakes import (
@@ -101,7 +102,7 @@ def models_asked_for(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """
     asked_for: list[str] = []
 
-    def fake_model(model_id: str, tools=()):
+    def fake_model(model_id: str, tools=(), stop=()):
         asked_for.append(model_id)
         return ScriptedModel(["hello"])
 
@@ -545,7 +546,7 @@ def test_openrouter_key_with_a_stray_line_ending_is_clean_when_the_model_is_buil
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret\r\n")
     seen: list[str | None] = []
 
-    def fake_model(model_id: str, tools=()):
+    def fake_model(model_id: str, tools=(), stop=()):
         seen.append(os.environ.get("OPENROUTER_API_KEY"))
         return ScriptedModel(["hello"])
 
@@ -608,7 +609,9 @@ def test_codeact_mode_runs_the_models_code_in_the_code_container_only(
             ends_normally("ok"),
         ]
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     code = cli.main(
         ["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"]
@@ -628,7 +631,7 @@ def test_codeact_mode_sends_the_code_prompt_and_offers_no_tools(
     model = ScriptedModel([ends_normally("hello")])
     tools_offered: list[object] = []
 
-    def fake_model(model_id: str, tools=()):
+    def fake_model(model_id: str, tools=(), stop=()):
         tools_offered.extend(tools)
         return model
 
@@ -700,7 +703,9 @@ def test_codeact_mode_shows_each_block_and_its_result(
     model = ScriptedModel(
         [ends_normally("Compute.\n```python run\nprint(2**10)\n```"), "ok"]
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
 
@@ -717,7 +722,9 @@ def test_codeact_mode_prints_a_final_answer_once(
     model = ScriptedModel(
         [ends_normally("Done.\n```python run\nFINAL('the answer')\n```")]
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
 
@@ -728,7 +735,9 @@ def streams_reasoning(monkeypatch: pytest.MonkeyPatch) -> None:
     model = ReasoningModel(
         messages=iter([]), streaming=True, reasoning="Thinking.", answer="Done."
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools=(): model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
 
 def test_codeact_mode_shows_the_reasoning(
@@ -753,3 +762,35 @@ def test_react_mode_does_not_show_the_reasoning(
     cli.main(["--workspace", str(tmp_path), "--model", "m", "go"])
 
     assert capsys.readouterr().out == "Done.\n"
+
+
+def test_codeact_mode_asks_the_model_to_stop_before_an_invented_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    stops: list[object] = []
+
+    def fake_model(model_id: str, tools=(), stop=()):
+        stops.extend(stop)
+        return ScriptedModel(["hello"])
+
+    monkeypatch.setattr(cli, "openrouter_model", fake_model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "hi"])
+
+    assert stops == [STOP_SEQUENCE]
+
+
+def test_react_mode_sends_no_stop_sequence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    stops: list[object] = []
+
+    def fake_model(model_id: str, tools=(), stop=()):
+        stops.extend(stop)
+        return ScriptedModel(["hello"])
+
+    monkeypatch.setattr(cli, "openrouter_model", fake_model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert stops == []
