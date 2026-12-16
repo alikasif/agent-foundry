@@ -10,6 +10,7 @@ from mini_harness.workspace.paths import (
     Workspace,
     find_git,
 )
+from tests.junctions import make_junction
 
 
 def test_resolve_finds_a_path_inside(tmp_path: Path):
@@ -91,15 +92,12 @@ def test_error_does_not_leak_the_host_path(tmp_path: Path):
     assert str(tmp_path) not in str(error.value)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
 def test_resolve_rejects_a_junction_pointing_outside(tmp_path: Path):
-    import _winapi  # Windows only; a junction needs no special rights
-
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    _winapi.CreateJunction(str(outside), str(workspace / "link"))
+    make_junction(link=workspace / "link", target=outside)
 
     with pytest.raises(OutsideWorkspaceError):
         Workspace(workspace).resolve("link/secret.txt")
@@ -160,23 +158,17 @@ def test_resolve_refuses_a_git_that_is_itself_a_symlink(tmp_path: Path):
         Workspace(tmp_path).resolve(".git/config")
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
 def test_resolve_refuses_a_junction_that_leads_into_git(tmp_path: Path):
-    import _winapi  # Windows only; a junction needs no special rights
-
     (tmp_path / ".git").mkdir()
-    _winapi.CreateJunction(str(tmp_path / ".git"), str(tmp_path / "link"))
+    make_junction(link=tmp_path / "link", target=tmp_path / ".git")
 
     with pytest.raises(GitFolderError):
         Workspace(tmp_path).resolve("link/config")
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
 def test_resolve_refuses_a_git_that_is_itself_a_junction(tmp_path: Path):
-    import _winapi  # Windows only; a junction needs no special rights
-
     (tmp_path / "elsewhere").mkdir()
-    _winapi.CreateJunction(str(tmp_path / "elsewhere"), str(tmp_path / ".git"))
+    make_junction(link=tmp_path / ".git", target=tmp_path / "elsewhere")
 
     with pytest.raises(GitFolderError):
         Workspace(tmp_path).resolve(".git/config")
@@ -238,15 +230,12 @@ def test_find_git_does_not_follow_a_symlink_to_a_repository_outside(tmp_path: Pa
     assert find_git(workspace) is None
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
 def test_find_git_does_not_follow_a_junction_to_a_repository_outside(tmp_path: Path):
-    import _winapi  # Windows only; a junction needs no special rights
-
     outside = tmp_path / "outside"
     (outside / ".git").mkdir(parents=True)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    _winapi.CreateJunction(str(outside), str(workspace / "link"))
+    make_junction(link=workspace / "link", target=outside)
 
     assert find_git(workspace) is None
 

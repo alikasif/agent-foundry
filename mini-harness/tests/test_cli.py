@@ -22,6 +22,7 @@ from tests.fakes import (
     StreamingModel,
     call_tools,
 )
+from tests.junctions import make_junction
 
 
 @dataclass
@@ -377,14 +378,11 @@ def test_a_workspace_inside_a_git_folder_is_refused(
     run_in_git_folder(workspace, fake_docker, capsys)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
 def test_a_workspace_that_is_a_junction_to_a_git_folder_is_refused(
     tmp_path: Path, fake_docker: FakeDocker, capsys: pytest.CaptureFixture[str]
 ):
-    import _winapi  # Windows only; a junction needs no special rights
-
     (tmp_path / ".git").mkdir()
-    _winapi.CreateJunction(str(tmp_path / ".git"), str(tmp_path / "link"))
+    make_junction(link=tmp_path / "link", target=tmp_path / ".git")
 
     run_in_git_folder(tmp_path / "link", fake_docker, capsys)
 
