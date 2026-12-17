@@ -4,14 +4,14 @@ import queue
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import IO, Literal
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from mini_harness.sandbox.base import CodeResult
+from mini_harness.sandbox.base import CodeResult, Search
 from mini_harness.sandbox.docker.container import (
     SandboxStartError,
     find_docker,
@@ -50,7 +50,20 @@ class Done(BaseModel):
     final: str | None
 
 
-DriverMessage = TypeAdapter[Ready | Done](Ready | Done)
+class SearchRequest(BaseModel):
+    """The code in the driver wants to search the web.
+
+    Strict: the code can write to the link, so a count of "5" or True is not a count.
+    """
+
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["search"]
+    query: str
+    max_results: int
+
+
+DriverMessage = TypeAdapter[Ready | Done | SearchRequest](Ready | Done | SearchRequest)
 
 
 class SessionEnded(RuntimeError):
@@ -83,8 +96,8 @@ class Link:
         self._reader.daemon = True
         self._reader.start()
 
-    def send(self, message: dict[str, str | int]) -> None:
-        """Send a block to the driver."""
+    def send(self, message: Mapping[str, object]) -> None:
+        """Send a block, or the reply to a search, to the driver."""
         line = json.dumps(message).encode("utf-8") + b"\n"
         try:
             self._stdin.write(line)
@@ -92,7 +105,9 @@ class Link:
         except OSError as error:  # Windows raises a plain OSError, not BrokenPipe
             raise SessionEnded("the code session has ended") from error
 
-    def receive(self, deadline: float = math.inf) -> Ready | Done | None:
+    def receive(
+        self, deadline: float = math.inf
+    ) -> Ready | Done | SearchRequest | None:
         """The next message, or None once the driver has ended.
 
         Raises TimeoutError if the time `deadline` (of time.monotonic) comes first.
@@ -156,8 +171,11 @@ class DockerCodeSession:
         self._stack = ExitStack()  # what to stop and remove: the driver, the container
         self._link: Link | None = None
 
-    def run(self, language: str, code: str, timeout: int) -> CodeResult:
+    def run(self, language: str, code: str, timeout: int, search: Search) -> CodeResult:
         """Run a block, starting the container first if this is the first.
+
+        The code's searches are answered by `search`, and their time does not
+        count towards `timeout`. An exception from `search` is not caught.
 
         If the session cannot go on (the code ran over its limit, or killed the
         driver), the container is removed, the result says so, and the next block
@@ -167,7 +185,14 @@ class DockerCodeSession:
         try:
             link.send({"language": language, "code": code, "timeout": timeout})
             grace = 0 if language == "python" else DRIVER_GRACE_SECONDS
-            reply = link.receive(time.monotonic() + timeout + grace)
+            deadline = time.monotonic() + timeout + grace
+            reply = link.receive(deadline)
+            while isinstance(reply, SearchRequest):
+                searching_since = time.monotonic()
+                answer = search(reply.query, reply.max_results)
+                link.send({"results": answer.results, "error": answer.error})
+                deadline += time.monotonic() - searching_since
+                reply = link.receive(deadline)
         except TimeoutError:
             return self._restart(f"timed out after {timeout}s")
         except SessionEnded as ended:

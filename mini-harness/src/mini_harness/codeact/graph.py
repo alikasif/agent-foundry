@@ -7,11 +7,13 @@ from langgraph.graph.state import CompiledStateGraph
 from mini_harness.agent.steps import Model, model_step
 from mini_harness.codeact.steps import Progress, after_code, after_model, code_step
 from mini_harness.sandbox.base import CodeSession
+from mini_harness.tools.web_search.tool import SearchClient
 
 
 def build_code_agent(
     model: Model,
     session: CodeSession,
+    client: SearchClient,
     progress: Progress,
     prompt: str,
     max_steps: int = 30,
@@ -21,7 +23,9 @@ def build_code_agent(
     # match it to LangGraph's TypedDict protocols.
     graph = StateGraph(MessagesState)  # pyrefly: ignore[bad-specialization]
     graph.add_node("model", partial(model_step, model=model, prompt=prompt))
-    graph.add_node("code", partial(code_step, session=session, progress=progress))
+    graph.add_node(
+        "code", partial(code_step, session=session, client=client, progress=progress)
+    )
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", after_model)
     graph.add_conditional_edges("code", partial(after_code, max_steps=max_steps))

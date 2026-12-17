@@ -3,6 +3,8 @@
 It uses the standard library only and imports nothing from mini_harness, so it
 works in any image that has Python. The host sends one JSON block per line and
 gets one JSON line back for each: the output of the block and what went wrong.
+While a block runs, the code may ask the host to search the web: the driver sends a
+search request and waits for the reply, which is the next line from the host.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import traceback
 import types
 from collections.abc import Callable
@@ -46,6 +49,10 @@ class FinalCalled(BaseException):
         self.text = text
 
 
+class SearchError(Exception):
+    """Raised by web_search when the search failed or cannot be made."""
+
+
 class Outcome(NamedTuple):
     """What a block did besides print: how it failed, or what it called FINAL with."""
 
@@ -59,24 +66,74 @@ def FINAL(answer: object = "") -> NoReturn:
     raise FinalCalled(str(answer))
 
 
-main_module.__dict__["FINAL"] = FINAL
+class HostLink:
+    """The driver's end of the link to the host, one JSON message per line.
+
+    The lock is held from a search request until its reply. So threads cannot take
+    each other's replies, and nothing but the search that is waiting for a reply
+    reads the link while a block runs. Between blocks the main loop reads it, and
+    `block_running` is False, so a thread left over from an earlier block cannot.
+    """
+
+    def __init__(self, reader: TextIO, writer: TextIO) -> None:
+        self.reader = reader
+        self.writer = writer
+        self.lock = threading.Lock()
+        self.block_running = False
+
+    def send(self, message: dict[str, Any]) -> None:
+        """Send one message to the host."""
+        self.writer.write(json.dumps(message) + "\n")
+        self.writer.flush()
+
+    def search(self, query: str, max_results: int) -> list[dict[str, str]]:
+        """Ask the host to search, and wait for its reply."""
+        with self.lock:
+            if not self.block_running:
+                raise SearchError("web_search works only while a block is running")
+            self.send({"type": "search", "query": query, "max_results": max_results})
+            reply = json.loads(self.reader.readline())
+        if reply["error"] is not None:
+            raise SearchError(reply["error"])
+        return reply["results"]
+
+    def end_block(self) -> None:
+        """Stop searches from now on. A search under way is finished first."""
+        with self.lock:
+            self.block_running = False
+
+
+# Private copies of stdin and stdout are the link, as the code's own are redirected.
+host = HostLink(
+    os.fdopen(os.dup(0), encoding="utf-8"), os.fdopen(os.dup(1), "w", encoding="utf-8")
+)
+
+
+def web_search(query: str, max_results: int = 5) -> list[dict[str, str]]:
+    """Search the web: a list of {"title", "url", "content"}, one for each result.
+
+    `max_results` is from 1 to 10. Raises SearchError if the search fails, and also
+    in another process, such as a Pool worker, which cannot use the link.
+    """
+    if not isinstance(query, str):
+        raise TypeError(f"query must be a str, not {type(query).__name__}")
+    if isinstance(max_results, bool) or not isinstance(max_results, int):
+        raise TypeError(f"max_results must be an int, not {type(max_results).__name__}")
+    if os.getpid() != DRIVER_PID:
+        raise SearchError("web_search works from threads, not from other processes")
+    return host.search(query, max_results)
+
+
+main_module.__dict__.update(FINAL=FINAL, web_search=web_search, SearchError=SearchError)
 
 
 def main() -> None:
     """Tell the host we are ready, then run each block it sends."""
-    link_in = os.fdopen(os.dup(0), encoding="utf-8")
-    link_out = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.chdir(WORKSPACE)  # after the imports: see the --workdir of the host
-    send(link_out, {"type": "ready"})
+    host.send({"type": "ready"})
     redirect(0, os.devnull, os.O_RDONLY)  # input() in the code reaches end of file
-    for line in link_in:
-        send(link_out, run_request(json.loads(line)))
-
-
-def send(link: TextIO, message: dict[str, Any]) -> None:
-    """Send one message to the host."""
-    link.write(json.dumps(message) + "\n")
-    link.flush()
+    for line in host.reader:
+        host.send(run_request(json.loads(line)))
 
 
 def run_request(request: dict[str, Any]) -> dict[str, Any]:
@@ -88,10 +145,12 @@ def run_request(request: dict[str, Any]) -> dict[str, Any]:
     stdout, stderr = (open_stream(fd) for fd in OUTPUT_FILES)
     sys.stdout = sys.__stdout__ = stdout
     sys.stderr = sys.__stderr__ = stderr
+    host.block_running = True
     outcome = run_code(request["language"], request["code"], request["timeout"])
     flush(stdout, stderr)
     if os.getpid() != DRIVER_PID:
         os._exit(0)  # a child made by fork() must not go on serving the link
+    host.end_block()
     return {
         "type": "done",
         "stdout": keep_ends(read_text(OUTPUT_FILES[1])),
@@ -166,7 +225,8 @@ def run_awk(code: str, timeout: int) -> Outcome:
     """Run awk code on the file named in its first line, if that line names one."""
     command = ["awk", "-f", write_script("awk", code)]
     if named := INPUT_LINE.match(code):
-        command.append(named[1].strip())
+        # "./": awk takes a name like "a=b" for a variable, and "-v" for an option.
+        command.append(os.path.join(".", named[1].strip()))
     return run_program(command, timeout)
 
 

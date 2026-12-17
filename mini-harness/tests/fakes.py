@@ -1,5 +1,5 @@
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
@@ -7,7 +7,7 @@ from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 
-from mini_harness.sandbox.base import CodeResult, CommandResult
+from mini_harness.sandbox.base import CodeResult, CommandResult, Search, SearchReply
 
 
 class ScriptedModel:
@@ -41,17 +41,26 @@ class FakeSandbox:
 class FakeCodeSession:
     """A code session that returns the given results in order.
 
-    Records the (language, code) and the time limit of each run.
+    Records the (language, code) and the time limit of each run. Before it returns
+    a result, it makes the given (query, max_results) searches, as code would, and
+    records the replies.
     """
 
-    def __init__(self, results: list[CodeResult]) -> None:
+    def __init__(
+        self,
+        results: list[CodeResult],
+        searches: Sequence[tuple[str, int]] = (),
+    ) -> None:
         self._results = list(results)
+        self._searches = list(searches)
         self.runs: list[tuple[str, str]] = []
         self.timeouts: list[int] = []
+        self.replies: list[SearchReply] = []
 
-    def run(self, language: str, code: str, timeout: int) -> CodeResult:
+    def run(self, language: str, code: str, timeout: int, search: Search) -> CodeResult:
         self.runs.append((language, code))
         self.timeouts.append(timeout)
+        self.replies.extend(search(query, count) for query, count in self._searches)
         return self._results.pop(0)
 
 
@@ -69,6 +78,9 @@ class FakeProgress:
 
     def refused(self, reason: str) -> None:
         self.events.append(("refused", reason))
+
+    def searched(self, query: str) -> None:
+        self.events.append(("searched", query))
 
     def answered(self, text: str) -> None:
         self.events.append(("answered", text))

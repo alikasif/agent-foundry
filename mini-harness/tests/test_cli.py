@@ -52,6 +52,7 @@ class FakeCodeDocker:
     """Stands in for docker_code_session, so these tests never start a container."""
 
     results: list[CodeResult] = field(default_factory=list)
+    searches: list[tuple[str, int]] = field(default_factory=list)
     starts: list[tuple[Path, str, bool]] = field(default_factory=list)
     session: FakeCodeSession | None = None
     running: bool = False
@@ -61,7 +62,7 @@ class FakeCodeDocker:
         self, workspace: Path, image: str, network: bool
     ) -> Iterator[CodeSession]:
         self.starts.append((workspace, image, network))
-        self.session = FakeCodeSession(self.results)
+        self.session = FakeCodeSession(self.results, self.searches)
         self.running = True
         try:
             yield self.session
@@ -731,6 +732,36 @@ def test_codeact_mode_prints_a_final_answer_once(
     assert capsys.readouterr().out.endswith("[run] python, 1 line\nthe answer\n")
 
 
+def test_codeact_mode_searches_with_the_tavily_key_and_shows_each_query(
+    tmp_path: Path,
+    fake_code_docker: FakeCodeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    fake_code_docker.results = [CodeResult("", "", None, None)]
+    fake_code_docker.searches = [("python release", 3)]
+    search = FakeSearch()
+    created_with: list[str] = []
+
+    def fake_client(api_key: str) -> FakeSearch:
+        created_with.append(api_key)
+        return search
+
+    monkeypatch.setattr(cli, "TavilyClient", fake_client)
+    model = ScriptedModel([ends_normally("Look.\n```python run\npass\n```"), "ok"])
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
+
+    assert created_with == ["test-tavily-key"]
+    assert search.searches == [("python release", 3)]
+    assert "[run] python, 1 line\n      search: python release\n" in (
+        capsys.readouterr().out
+    )
+
+
 def streams_reasoning(monkeypatch: pytest.MonkeyPatch) -> None:
     model = ReasoningModel(
         messages=iter([]), streaming=True, reasoning="Thinking.", answer="Done."
@@ -740,7 +771,7 @@ def streams_reasoning(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_codeact_mode_shows_the_reasoning(
+def test_codeact_mode_shows_a_thinking_line_for_the_reasoning(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -749,7 +780,7 @@ def test_codeact_mode_shows_the_reasoning(
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
 
-    assert capsys.readouterr().out == "Thinking.\nDone.\n"
+    assert capsys.readouterr().out == "thinking...\nDone.\n"
 
 
 def test_react_mode_does_not_show_the_reasoning(

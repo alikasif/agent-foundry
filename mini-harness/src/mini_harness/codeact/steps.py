@@ -7,7 +7,9 @@ from mini_harness.agent.steps import StateUpdate, shorten, unfinished
 from mini_harness.agent.text import clean_text
 from mini_harness.codeact.blocks import Block, find_blocks
 from mini_harness.codeact.observation import is_observation, observation
+from mini_harness.codeact.search import BlockSearch
 from mini_harness.sandbox.base import CodeResult, CodeSession
+from mini_harness.tools.web_search.tool import SearchClient
 
 NO_ANSWER = "(FINAL was called with no answer)"
 
@@ -19,13 +21,18 @@ class Progress(Protocol):
 
     def refused(self, reason: str) -> None: ...
 
+    def searched(self, query: str) -> None: ...
+
     def finished(self, result: CodeResult) -> None: ...
 
     def answered(self, text: str) -> None: ...
 
 
 def code_step(
-    state: MessagesState, session: CodeSession, progress: Progress
+    state: MessagesState,
+    session: CodeSession,
+    client: SearchClient,
+    progress: Progress,
 ) -> StateUpdate:
     """Run the blocks in the last reply in order, and show the model the results.
 
@@ -39,7 +46,7 @@ def code_step(
         return {"messages": [observation([CodeResult("", "", reason, None)])]}
     results: list[CodeResult] = []
     for block in find_blocks(reply.text):
-        results.append(run_block(block, session, progress))
+        results.append(run_block(block, session, client, progress))
         if results[-1].final is not None:
             answer = clean_text(answer_text(results[-1]))
             progress.answered(answer)
@@ -47,13 +54,16 @@ def code_step(
     return {"messages": [observation(results)]}
 
 
-def run_block(block: Block, session: CodeSession, progress: Progress) -> CodeResult:
+def run_block(
+    block: Block, session: CodeSession, client: SearchClient, progress: Progress
+) -> CodeResult:
     """Run one block. A block with a problem is not run; the problem is the result."""
     if block.problem:
         progress.refused(block.problem)
         return CodeResult("", "", block.problem, None)
     progress.started(block.language, block.code)
-    result = session.run(block.language, block.code, block.timeout)
+    search = BlockSearch(client, progress.searched)
+    result = session.run(block.language, block.code, block.timeout, search)
     if result.final is None:
         progress.finished(result)
     return result

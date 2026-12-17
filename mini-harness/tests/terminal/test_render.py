@@ -230,6 +230,22 @@ def test_a_block_that_was_not_run_has_its_own_heading(
     )
 
 
+def test_a_search_shows_its_query_indented_like_the_results(
+    capsys: pytest.CaptureFixture[str],
+):
+    CodePrinter().searched("python release date")
+
+    assert capsys.readouterr().out == "      search: python release date\n"
+
+
+def test_a_long_query_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().searched("first\nsecond " + "x" * 500)
+
+    [line] = capsys.readouterr().out.splitlines()
+    assert line.startswith("      search: first | second ")
+    assert len(line) < 120
+
+
 def test_the_answer_is_printed_in_full(capsys: pytest.CaptureFixture[str]):
     answer = "first\n" + "x" * 30_000 + "\nlast"
 
@@ -255,7 +271,7 @@ def on_token(printer: TokenPrinter, chunk: ChatGenerationChunk) -> None:
     printer.on_llm_new_token(chunk.text, chunk=chunk)
 
 
-def test_reasoning_is_printed_as_it_arrives_and_a_new_line_starts_the_reply(
+def test_reasoning_is_shown_as_one_thinking_line_and_a_new_line_starts_the_reply(
     capsys: pytest.CaptureFixture[str],
 ):
     renderer = Renderer()
@@ -266,10 +282,18 @@ def test_reasoning_is_printed_as_it_arrives_and_a_new_line_starts_the_reply(
     on_token(printer, stream_chunk(text="The answer"))
     renderer.model_done(AIMessage("The answer"))
 
-    assert capsys.readouterr().out == "Let me think.\nThe answer\n"
+    assert capsys.readouterr().out == "thinking...\nThe answer\n"
 
 
-def test_reasoning_is_dim_in_a_terminal(
+def test_the_reasoning_text_is_never_printed(capsys: pytest.CaptureFixture[str]):
+    printer = TokenPrinter(Renderer(), show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="secret plans"))
+
+    assert "secret" not in capsys.readouterr().out
+
+
+def test_thinking_is_dim_in_a_terminal(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
@@ -277,15 +301,15 @@ def test_reasoning_is_dim_in_a_terminal(
 
     on_token(printer, stream_chunk(reasoning="hmm"))
 
-    assert capsys.readouterr().out == f"{DIM}hmm{RESET}"
+    assert capsys.readouterr().out == f"{DIM}thinking...{RESET}"
 
 
-def test_reasoning_is_plain_when_output_is_piped(capsys: pytest.CaptureFixture[str]):
+def test_thinking_is_plain_when_output_is_piped(capsys: pytest.CaptureFixture[str]):
     printer = TokenPrinter(Renderer(), show_reasoning=True)
 
     on_token(printer, stream_chunk(reasoning="hmm"))
 
-    assert capsys.readouterr().out == "hmm"
+    assert capsys.readouterr().out == "thinking..."
 
 
 def test_reasoning_is_not_shown_unless_asked_for(capsys: pytest.CaptureFixture[str]):
@@ -308,10 +332,10 @@ def test_a_reply_that_streamed_only_reasoning_still_says_it_had_no_text(
     on_token(printer, stream_chunk(reasoning="hmm"))
     renderer.model_done(AIMessage(""))
 
-    assert capsys.readouterr().out == "hmm\n(no reply)\n"
+    assert capsys.readouterr().out == "thinking...\n(no reply)\n"
 
 
-def test_text_that_was_not_streamed_is_printed_after_the_reasoning(
+def test_text_that_was_not_streamed_is_printed_after_the_thinking_line(
     capsys: pytest.CaptureFixture[str],
 ):
     renderer = Renderer()
@@ -320,12 +344,10 @@ def test_text_that_was_not_streamed_is_printed_after_the_reasoning(
     on_token(printer, stream_chunk(reasoning="hmm"))
     renderer.model_done(AIMessage("the answer"))
 
-    assert capsys.readouterr().out == "hmm\nthe answer\n"
+    assert capsys.readouterr().out == "thinking...\nthe answer\n"
 
 
-def test_reasoning_of_one_reply_does_not_run_into_the_next(
-    capsys: pytest.CaptureFixture[str],
-):
+def test_each_reply_has_its_own_thinking_line(capsys: pytest.CaptureFixture[str]):
     renderer = Renderer()
     printer = TokenPrinter(renderer, show_reasoning=True)
 
@@ -336,4 +358,4 @@ def test_reasoning_of_one_reply_does_not_run_into_the_next(
     on_token(printer, stream_chunk(text="B"))
     renderer.model_done(AIMessage("B"))
 
-    assert capsys.readouterr().out == "one\nA\ntwo\nB\n"
+    assert capsys.readouterr().out == "thinking...\nA\nthinking...\nB\n"

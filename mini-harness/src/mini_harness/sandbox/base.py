@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -23,7 +24,23 @@ class CodeResult:
     final: str | None  # what FINAL was called with, if it was
 
 
-class CodeSession(Protocol):
-    """Runs code and keeps Python's variables between calls."""
+@dataclass(frozen=True)
+class SearchReply:
+    results: list[dict[str, str]]  # title, url and content of each result
+    error: str | None = None  # why there are no results, if the search failed
 
-    def run(self, language: str, code: str, timeout: int) -> CodeResult: ...
+
+# What the code calls to search the web: the query and the most results wanted.
+Search = Callable[[str, int], SearchReply]
+
+
+class CodeSession(Protocol):
+    """Runs code and keeps Python's variables between calls.
+
+    `search` answers the searches the code makes while it runs. The time they take
+    does not count towards `timeout`.
+    """
+
+    def run(
+        self, language: str, code: str, timeout: int, search: Search
+    ) -> CodeResult: ...

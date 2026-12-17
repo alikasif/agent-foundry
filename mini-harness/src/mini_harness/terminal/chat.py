@@ -13,7 +13,7 @@ def run_turn(
 ) -> None:
     """Send one user message and print the reply as it streams in.
 
-    With `show_reasoning`, the model's reasoning is printed too, as it streams.
+    With `show_reasoning`, a model that reasons first is shown as `thinking...`.
     """
     renderer = Renderer()
     config: RunnableConfig = {

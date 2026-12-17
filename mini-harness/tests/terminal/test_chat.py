@@ -10,6 +10,7 @@ from mini_harness.terminal.render import CodePrinter
 from tests.fakes import (
     FakeCodeSession,
     FakeProgress,
+    FakeSearch,
     ReasoningModel,
     ScriptedModel,
     StreamingModel,
@@ -143,7 +144,9 @@ def test_a_code_loop_cut_short_by_the_step_limit_is_announced(
     blocks = [ends_normally("Again.\n```python run\npass\n```") for _ in range(5)]
     model = ScriptedModel([*blocks])
     session = FakeCodeSession([CodeResult("", "", None, None) for _ in range(5)])
-    agent = build_code_agent(model, session, FakeProgress(), "be brief", max_steps=2)
+    agent = build_code_agent(
+        model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=2
+    )
 
     run_turn(agent, "go")
 
@@ -158,7 +161,10 @@ def test_no_limit_notice_when_the_code_loop_answers(
     session = FakeCodeSession([CodeResult("", "", None, None)])
 
     run_turn(
-        build_code_agent(model, session, FakeProgress(), "be brief", max_steps=2), "go"
+        build_code_agent(
+            model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=2
+        ),
+        "go",
     )
 
     assert "step limit" not in capsys.readouterr().out
@@ -173,7 +179,7 @@ def test_a_final_answer_is_printed_once_after_what_the_block_printed(
 ):
     model = ScriptedModel([code_block("print('table')\nFINAL('answer')")])
     session = FakeCodeSession([CodeResult("table\n", "", None, "answer")])
-    agent = build_code_agent(model, session, CodePrinter(), "be brief")
+    agent = build_code_agent(model, session, FakeSearch(), CodePrinter(), "be brief")
 
     run_turn(agent, "go")
 
@@ -187,7 +193,9 @@ def test_a_final_answer_at_the_step_limit_is_not_reported_as_cut_short(
 ):
     model = ScriptedModel([code_block("FINAL(1)")])
     session = FakeCodeSession([CodeResult("", "", None, "1")])
-    agent = build_code_agent(model, session, FakeProgress(), "be brief", max_steps=1)
+    agent = build_code_agent(
+        model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=1
+    )
 
     run_turn(agent, "go")
 
@@ -199,7 +207,7 @@ def test_a_code_turn_prints_each_block_its_result_and_the_reply(
 ):
     model = ScriptedModel([code_block("print(2**10)"), ends_normally("It is 1024.")])
     session = FakeCodeSession([CodeResult("1024\n", "", None, None)])
-    agent = build_code_agent(model, session, CodePrinter(), "be brief")
+    agent = build_code_agent(model, session, FakeSearch(), CodePrinter(), "be brief")
 
     run_turn(agent, "go")
 
@@ -220,14 +228,16 @@ def streams_reasoning() -> ReasoningModel:
     )
 
 
-def test_reasoning_is_shown_when_asked_for(capsys: pytest.CaptureFixture[str]):
+def test_reasoning_is_shown_as_a_thinking_line_when_asked_for(
+    capsys: pytest.CaptureFixture[str],
+):
     agent = build_code_agent(
-        streams_reasoning(), FakeCodeSession([]), CodePrinter(), "x"
+        streams_reasoning(), FakeCodeSession([]), FakeSearch(), CodePrinter(), "x"
     )
 
     run_turn(agent, "go", show_reasoning=True)
 
-    assert capsys.readouterr().out == "Let me think.\nDone.\n"
+    assert capsys.readouterr().out == "thinking...\nDone.\n"
 
 
 def test_reasoning_is_not_shown_by_default(capsys: pytest.CaptureFixture[str]):
@@ -241,9 +251,9 @@ def test_chat_passes_show_reasoning_on(
 ):
     type_lines(monkeypatch, ["hello"])
     agent = build_code_agent(
-        streams_reasoning(), FakeCodeSession([]), CodePrinter(), "x"
+        streams_reasoning(), FakeCodeSession([]), FakeSearch(), CodePrinter(), "x"
     )
 
     chat(agent, show_reasoning=True)
 
-    assert capsys.readouterr().out == "Let me think.\nDone.\n"
+    assert capsys.readouterr().out == "thinking...\nDone.\n"

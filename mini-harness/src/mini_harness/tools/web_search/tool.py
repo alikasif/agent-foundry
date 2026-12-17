@@ -16,6 +16,7 @@ TAVILY_FAILURES = (
     ForbiddenError,
     TavilyTimeoutError,
 )
+MAX_RESULTS = 10  # most results one search may ask for
 
 
 class SearchClient(Protocol):
@@ -27,24 +28,37 @@ class SearchClient(Protocol):
 def web_search_tool(client: SearchClient) -> BaseTool:
     @tool
     def web_search(
-        query: str, max_results: Annotated[int, Field(ge=1, le=10)] = 5
+        query: str, max_results: Annotated[int, Field(ge=1, le=MAX_RESULTS)] = 5
     ) -> str:
         """Search the web and return the title, URL and a snippet of each result.
 
         Use it for current facts you cannot find in the workspace.
         """
-        try:
-            response = client.search(query, max_results=max_results)
-        except TAVILY_FAILURES as error:
-            raise ToolError(
-                f"web search failed ({type(error).__name__}): {error}"
-            ) from error
-        except requests.RequestException as error:
-            # Only the type: the text of an InvalidHeader error quotes the API key.
-            raise ToolError(f"web search failed ({type(error).__name__})") from error
-        return format_results(response["results"])
+        return format_results(search_web(client, query, max_results))
 
     return web_search
+
+
+def search_web(
+    client: SearchClient, query: str, max_results: int
+) -> list[dict[str, str]]:
+    """Search the web. Each result has a title, a url and a content snippet.
+
+    Raises ToolError if the search fails in a way the model can work around.
+    """
+    try:
+        response = client.search(query, max_results=max_results)
+    except TAVILY_FAILURES as error:
+        raise ToolError(
+            f"web search failed ({type(error).__name__}): {error}"
+        ) from error
+    except requests.RequestException as error:
+        # Only the type: the text of an InvalidHeader error quotes the API key.
+        raise ToolError(f"web search failed ({type(error).__name__})") from error
+    return [
+        {name: result[name] for name in ("title", "url", "content")}
+        for result in response["results"]
+    ]
 
 
 def format_results(results: list[dict[str, str]]) -> str:

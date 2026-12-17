@@ -147,9 +147,11 @@ def run_react(args: argparse.Namespace, workspace: Workspace) -> None:
 def run_codeact(args: argparse.Namespace, workspace: Workspace) -> None:
     """The CodeAct loop: the model writes code that runs in a container."""
     with docker_code_session(workspace.root, args.image, args.network) as session:
+        search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
         agent = build_code_agent(
             openrouter_model(args.model, stop=[STOP_SEQUENCE]),
             session,
+            search,
             CodePrinter(),
             code_prompt(args.network),
             args.max_steps,

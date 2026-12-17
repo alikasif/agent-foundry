@@ -49,6 +49,18 @@ def test_prompt_says_the_time_limit_and_what_a_python_block_over_it_loses():
     assert "Python block over its limit loses all its variables" in prompt
 
 
+@pytest.mark.parametrize("network", [False, True])
+def test_prompt_says_what_web_search_returns_and_how_it_can_fail(network: bool):
+    prompt = code_prompt(network)
+
+    assert "web_search(query, max_results=5)" in prompt
+    assert "list of dicts with title, url and content" in prompt
+    assert "works with the network on or off" in prompt
+    assert "raises SearchError" in prompt
+    assert "at most 20 searches per block" in prompt
+    assert "can be called from threads" in prompt
+
+
 def test_prompt_says_what_can_be_installed_when_the_network_is_on():
     assert "you can install packages" in code_prompt(network=True)
 
@@ -74,5 +86,5 @@ def test_prompt_does_not_name_a_library_or_mention_what_does_not_exist_yet(
 ):
     prompt = code_prompt(network).lower()
 
-    for word in ("pandas", "numpy", "requests", "search"):
+    for word in ("pandas", "numpy", "requests"):
         assert word not in prompt

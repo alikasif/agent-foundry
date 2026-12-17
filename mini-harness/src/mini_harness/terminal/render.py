@@ -9,6 +9,7 @@ from mini_harness.sandbox.base import CodeResult
 
 STEP_INDENT = " " * len("[step 1] ")
 RUN_INDENT = " " * len("[run] ")
+THINKING = "thinking..."
 DIM = "\x1b[2m"
 RESET = "\x1b[0m"
 
@@ -33,30 +34,33 @@ class Renderer:
         self._input_tokens = 0
         self._output_tokens = 0
         self._usage_reported = False
-        self._reasoning_unfinished = False  # reasoning was printed, no line end yet
+        self._thinking_shown = False  # "thinking..." was printed, no line end yet
 
     def reasoning(self, text: str) -> None:
-        """Print streamed reasoning, dim when printing to a terminal."""
-        if text:
-            self._reasoning_unfinished = True
-            shown = f"{DIM}{text}{RESET}" if sys.stdout.isatty() else text
+        """Print "thinking..." when a reply's reasoning starts, dim in a terminal.
+
+        The reasoning itself is not shown: it can run to dozens of lines.
+        """
+        if text and not self._thinking_shown:
+            self._thinking_shown = True
+            shown = f"{DIM}{THINKING}{RESET}" if sys.stdout.isatty() else THINKING
             print(shown, end="", flush=True)
 
     def token(self, text: str) -> None:
         if text:
-            self._end_reasoning()
+            self._end_thinking()
             self._streamed_this_reply = True
             print(text, end="", flush=True)
 
-    def _end_reasoning(self) -> None:
-        """Start a new line after reasoning, so the reply does not follow on from it."""
-        if self._reasoning_unfinished:
-            self._reasoning_unfinished = False
+    def _end_thinking(self) -> None:
+        """Start a new line after "thinking...", so the reply does not follow it."""
+        if self._thinking_shown:
+            self._thinking_shown = False
             print()
 
     def model_done(self, message: AIMessage) -> None:
         """Finish a reply. A model that did not stream has its text printed here."""
-        self._end_reasoning()
+        self._end_thinking()
         self._step += 1
         has_calls = bool(message.tool_calls or message.invalid_tool_calls)
         if not message.text.strip():
@@ -95,8 +99,8 @@ class Renderer:
 class TokenPrinter(BaseCallbackHandler):
     """Hands each token a streaming model produces to the renderer.
 
-    With `show_reasoning`, the reasoning some models stream before their reply is
-    handed over too.
+    With `show_reasoning`, the renderer is told when a model streams reasoning
+    before its reply.
     """
 
     def __init__(self, renderer: Renderer, show_reasoning: bool = False) -> None:
@@ -128,6 +132,9 @@ class CodePrinter:
 
     def refused(self, reason: str) -> None:
         print(f"[not run] {reason}")
+
+    def searched(self, query: str) -> None:
+        print(f"{RUN_INDENT}search: {one_line(query)}")
 
     def finished(self, result: CodeResult) -> None:
         parts = {
