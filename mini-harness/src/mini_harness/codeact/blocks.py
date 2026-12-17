@@ -7,6 +7,9 @@ from mini_harness.codeact.observation import EXECUTION_OPEN
 FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
 RUN_WORD = "run"
 MAX_EXTRA_INDENT = 3  # a closing fence may be indented this much more
+DEFAULT_TIMEOUT = 60  # seconds a block may run, unless its fence says `timeout=N`
+MAX_TIMEOUT = 600
+TIMEOUT_VALUE = re.compile(r"[0-9]{1,3}")  # short, so int() never sees a huge number
 
 
 @dataclass(frozen=True)
@@ -15,6 +18,7 @@ class Block:
 
     language: str
     code: str
+    timeout: int = DEFAULT_TIMEOUT
     problem: str | None = None
 
 
@@ -92,12 +96,26 @@ def block_from(fence: Fence, body: list[str], closed: bool) -> Block | None:
         return None
     language, options = words[0], words[2:]
     code = "\n".join(remove_indent(line, fence.indent) for line in body)
-    if options:
-        problem = f"unknown option {options[0]!r}, so the block was not run"
-        return Block(language, code, problem)
-    if not closed:
-        return Block(language, code, "the block was not closed, so it was not run")
-    return Block(language, code)
+    timeout, problem = read_options(options)
+    if problem is None and not closed:
+        problem = "the block was not closed, so it was not run"
+    return Block(language, code, timeout, problem)
+
+
+def read_options(options: list[str]) -> tuple[int, str | None]:
+    """The time limit the options ask for, or what is wrong with them."""
+    timeout = DEFAULT_TIMEOUT
+    for option in options:
+        name, _, value = option.partition("=")
+        if name != "timeout":
+            return timeout, f"unknown option {option!r}, so the block was not run"
+        if not TIMEOUT_VALUE.fullmatch(value) or not 1 <= int(value) <= MAX_TIMEOUT:
+            return timeout, (
+                f"{option!r} is not a whole number of seconds from 1 to "
+                f"{MAX_TIMEOUT}, so the block was not run"
+            )
+        timeout = int(value)
+    return timeout, None
 
 
 def remove_indent(line: str, indent: int) -> str:

@@ -18,6 +18,37 @@ def test_prompt_says_python_keeps_its_variables_and_where_code_starts():
     assert "/workspace" in prompt
 
 
+def test_prompt_names_the_three_languages_and_how_to_start_each_block():
+    prompt = code_prompt(network=False)
+
+    for language in ("python", "bash", "awk"):
+        assert f"```{language} run" in prompt
+
+
+def test_prompt_says_bash_and_awk_start_fresh_and_bash_jobs_are_stopped():
+    prompt = code_prompt(network=False)
+
+    assert "bash and awk start fresh each time" in prompt
+    assert "files stay" in prompt
+    assert "bash background jobs are stopped" in prompt
+
+
+def test_prompt_says_how_awk_gets_its_input():
+    prompt = code_prompt(network=False)
+
+    assert "# input: data.txt" in prompt
+    assert "without it awk gets no input" in prompt
+
+
+def test_prompt_says_the_time_limit_and_what_a_python_block_over_it_loses():
+    prompt = code_prompt(network=False)
+
+    assert "60 seconds" in prompt
+    assert "timeout=N" in prompt
+    assert "600" in prompt
+    assert "Python block over its limit loses all its variables" in prompt
+
+
 def test_prompt_says_what_can_be_installed_when_the_network_is_on():
     assert "you can install packages" in code_prompt(network=True)
 
@@ -43,5 +74,5 @@ def test_prompt_does_not_name_a_library_or_mention_what_does_not_exist_yet(
 ):
     prompt = code_prompt(network).lower()
 
-    for word in ("pandas", "numpy", "requests", "bash", "awk", "search"):
+    for word in ("pandas", "numpy", "requests", "search"):
         assert word not in prompt

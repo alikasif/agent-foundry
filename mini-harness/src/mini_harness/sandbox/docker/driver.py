@@ -10,6 +10,9 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
+import signal
+import subprocess
 import sys
 import traceback
 import types
@@ -22,6 +25,8 @@ from typing import Any, NamedTuple, NoReturn, TextIO
 # are captured too. /output is a small in-memory disk, which caps endless output.
 OUTPUT_FILES = {1: Path("/output/stdout"), 2: Path("/output/stderr")}
 WORKSPACE = "/workspace"
+# The first line of awk code may name the file for awk to read.
+INPUT_LINE = re.compile(r"# input: *(\S.*)")
 # characters sent back for each of stdout, stderr, exception and final
 FIELD_LIMIT = 200_000
 DRIVER_PID = os.getpid()
@@ -74,7 +79,7 @@ def send(link: TextIO, message: dict[str, Any]) -> None:
     link.flush()
 
 
-def run_request(request: dict[str, str]) -> dict[str, Any]:
+def run_request(request: dict[str, Any]) -> dict[str, Any]:
     """Run one block and describe what it did."""
     for fd, path in OUTPUT_FILES.items():
         redirect(fd, path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
@@ -83,7 +88,7 @@ def run_request(request: dict[str, str]) -> dict[str, Any]:
     stdout, stderr = (open_stream(fd) for fd in OUTPUT_FILES)
     sys.stdout = sys.__stdout__ = stdout
     sys.stderr = sys.__stderr__ = stderr
-    outcome = run_code(request["language"], request["code"])
+    outcome = run_code(request["language"], request["code"], request["timeout"])
     flush(stdout, stderr)
     if os.getpid() != DRIVER_PID:
         os._exit(0)  # a child made by fork() must not go on serving the link
@@ -117,7 +122,7 @@ def flush(*streams: io.TextIOWrapper) -> None:
             stream.flush()
 
 
-def run_code(language: str, code: str) -> Outcome:
+def run_code(language: str, code: str, timeout: int) -> Outcome:
     """Run the code and say how it failed or what it called FINAL with."""
     runner = RUNNERS.get(language)
     if runner is None:
@@ -126,11 +131,14 @@ def run_code(language: str, code: str) -> Outcome:
             exception=f"unknown language {language!r}; the available ones are: "
             f"{available}"
         )
-    return runner(code)
+    return runner(code, timeout)
 
 
-def run_python(code: str) -> Outcome:
-    """Run Python code in the kept variables, as the `<code>` file."""
+def run_python(code: str, timeout: int) -> Outcome:
+    """Run Python code in the kept variables, as the `<code>` file.
+
+    The host keeps the time limit, as the code can't be stopped from in here.
+    """
     try:
         # dont_inherit: this file's `from __future__` must not change the code.
         compiled = compile(code, "<code>", "exec", dont_inherit=True)
@@ -146,14 +154,68 @@ def run_python(code: str) -> Outcome:
     return Outcome()
 
 
-RUNNERS: dict[str, Callable[[str], Outcome]] = {"python": run_python}
+def run_bash(code: str, timeout: int) -> Outcome:
+    """Run bash code in a new process, so only files are kept between blocks."""
+    return run_program(["bash", write_script("bash", code)], timeout)
+
+
+def run_awk(code: str, timeout: int) -> Outcome:
+    """Run awk code on the file named in its first line, if that line names one."""
+    command = ["awk", "-f", write_script("awk", code)]
+    if named := INPUT_LINE.match(code):
+        command.append(named[1].strip())
+    return run_program(command, timeout)
+
+
+def write_script(language: str, code: str) -> str:
+    """Save code to a file, as one argument is limited to 128 KB on Linux.
+
+    The file is in /output, away from the captured output: a name of its own.
+    """
+    path = Path(f"/output/code.{language}")
+    # errors: a lone surrogate in the code is a replaced character, not a crash
+    path.write_text(code, encoding="utf-8", errors="replace")
+    return str(path)
+
+
+def run_program(command: list[str], timeout: int) -> Outcome:
+    """Run a program for up to `timeout` seconds, and stop what it left running.
+
+    Its output already goes to the files, so only the program itself is waited for.
+    It is the leader of its own process group, so everything it started, such as
+    background jobs, is stopped with it, also when it ended on its own.
+    """
+    try:
+        program = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, start_new_session=True
+        )
+    except FileNotFoundError:
+        return Outcome(exception=f"{command[0]} is not installed in this image")
+    try:
+        exit_code = program.wait(timeout)
+        outcome = Outcome(exception=f"exit code {exit_code}" if exit_code else None)
+    except subprocess.TimeoutExpired:
+        outcome = Outcome(exception=f"timed out after {timeout}s")
+    with suppress(ProcessLookupError):  # nothing was left running
+        # This file runs in a Linux container; pyrefly checks it as the host's OS.
+        os.killpg(program.pid, signal.SIGKILL)  # pyrefly: ignore[missing-attribute]
+    program.wait()  # reap the program, if it had to be killed
+    return outcome
+
+
+RUNNERS: dict[str, Callable[[str, int], Outcome]] = {
+    "python": run_python,
+    "bash": run_bash,
+    "awk": run_awk,
+}
 
 
 def redirect(fd: int, path: str | Path, flags: int) -> None:
     """Make file descriptor `fd` read or write the file at `path`."""
     handle = os.open(path, flags)
-    os.dup2(handle, fd)
-    os.close(handle)
+    if handle != fd:  # it is the same when the code has closed `fd`
+        os.dup2(handle, fd)
+        os.close(handle)
 
 
 def read_text(path: Path) -> str:

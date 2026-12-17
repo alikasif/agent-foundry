@@ -1,9 +1,11 @@
 import json
+import math
 import queue
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import IO, Literal
 
@@ -22,6 +24,14 @@ DRIVER_SOURCE = Path(__file__).with_name("driver.py").read_text(encoding="utf-8"
 MAX_LINE_BYTES = 10 * 1024 * 1024
 QUEUED_LINES = 2  # the reader waits when this many lines are unread
 POLL_SECONDS = 0.2  # the longest the main thread waits before it can see Ctrl+C
+# The driver stops bash and awk at their time limit. It gets this long on top to
+# say so, and then the session is restarted. Python has no such stop.
+DRIVER_GRACE_SECONDS = 10
+ENDED = (
+    "the code session ended while the code was running "
+    "(it may have run out of memory or been killed)"
+)
+RESTARTED = "The session was restarted: variables and installed packages are gone."
 
 
 class Ready(BaseModel):
@@ -43,7 +53,11 @@ class Done(BaseModel):
 DriverMessage = TypeAdapter[Ready | Done](Ready | Done)
 
 
-class BadLine(RuntimeError):
+class SessionEnded(RuntimeError):
+    """The driver can no longer be used. The message says why."""
+
+
+class BadLine(SessionEnded):
     """A line from the driver that is not a message. Carries the start of it."""
 
     def __init__(self, line: bytes) -> None:
@@ -61,6 +75,7 @@ class Link:
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
         assert process.stdin and process.stdout  # both are PIPE
         self._process = process
+        self._stdin = process.stdin
         self._lines: queue.Queue[bytes] = queue.Queue(maxsize=QUEUED_LINES)
         # A thread does the reading, as a blocked read cannot be interrupted by
         # Ctrl+C on Windows. The main thread waits on the queue instead.
@@ -68,26 +83,29 @@ class Link:
         self._reader.daemon = True
         self._reader.start()
 
-    def send(self, message: dict[str, str]) -> None:
+    def send(self, message: dict[str, str | int]) -> None:
         """Send a block to the driver."""
-        assert self._process.stdin  # it is a PIPE
         line = json.dumps(message).encode("utf-8") + b"\n"
         try:
-            self._process.stdin.write(line)
-            self._process.stdin.flush()
+            self._stdin.write(line)
+            self._stdin.flush()
         except OSError as error:  # Windows raises a plain OSError, not BrokenPipe
-            raise RuntimeError("the code session has ended") from error
+            raise SessionEnded("the code session has ended") from error
 
-    def receive(self) -> Ready | Done | None:
-        """The next message, or None once the driver has ended."""
-        line = self._next_line()
+    def receive(self, deadline: float = math.inf) -> Ready | Done | None:
+        """The next message, or None once the driver has ended.
+
+        Raises TimeoutError if the time `deadline` (of time.monotonic) comes first.
+        """
+        line = self._next_line(deadline)
         if not line:
             return None
         if len(line) > MAX_LINE_BYTES:
-            raise RuntimeError("the code session sent a line over 10 MB")
+            raise SessionEnded("the code session sent a line over 10 MB")
         try:
             return DriverMessage.validate_python(json.loads(line))
-        except ValueError as error:  # bad JSON or a message of the wrong shape
+        # A message of the wrong shape, bad JSON, or JSON nested too deep to read
+        except (ValueError, RecursionError) as error:
             raise BadLine(line) from error
 
     def wait_until_ready(self) -> None:
@@ -103,6 +121,8 @@ class Link:
     def close(self) -> None:
         """Kill the driver and wait for the reading thread to see its output end."""
         self._process.kill()
+        with suppress(OSError):  # a block that could not be sent fails to flush again
+            self._stdin.close()
         while self._reader.is_alive():
             # The thread may be waiting for room in the full queue.
             while not self._lines.empty():
@@ -114,12 +134,13 @@ class Link:
             self._lines.put(line)
         self._lines.put(b"")
 
-    def _next_line(self) -> bytes:
-        while True:
+    def _next_line(self, deadline: float) -> bytes:
+        while (left := deadline - time.monotonic()) > 0:
             try:
-                return self._lines.get(timeout=POLL_SECONDS)
+                return self._lines.get(timeout=min(POLL_SECONDS, left))
             except queue.Empty:
                 continue
+        raise TimeoutError
 
 
 class DockerCodeSession:
@@ -133,30 +154,55 @@ class DockerCodeSession:
         self._stack = ExitStack()  # what to stop and remove: the driver, the container
         self._link: Link | None = None
 
-    def run(self, language: str, code: str) -> CodeResult:
-        """Run a block, starting the container first if this is the first."""
+    def run(self, language: str, code: str, timeout: int) -> CodeResult:
+        """Run a block, starting the container first if this is the first.
+
+        If the session cannot go on (the code ran over its limit, or killed the
+        driver), the container is removed, the result says so, and the next block
+        starts a new container.
+        """
         link = self._link or self._start()
-        link.send({"language": language, "code": code})
-        reply = link.receive()
+        try:
+            link.send({"language": language, "code": code, "timeout": timeout})
+            grace = 0 if language == "python" else DRIVER_GRACE_SECONDS
+            reply = link.receive(time.monotonic() + timeout + grace)
+        except TimeoutError:
+            return self._restart(f"timed out after {timeout}s")
+        except SessionEnded as ended:
+            return self._restart(str(ended))
         if reply is None:
-            raise RuntimeError("the code session ended while the code was running")
-        if isinstance(reply, Done):
-            return CodeResult(reply.stdout, reply.stderr, reply.exception, reply.final)
-        raise RuntimeError(f"the code session sent {reply.type!r}, not 'done'")
+            return self._restart(ENDED)
+        if not isinstance(reply, Done):
+            return self._restart(f"the code session sent {reply.type!r}, not 'done'")
+        return CodeResult(reply.stdout, reply.stderr, reply.exception, reply.final)
 
     def close(self) -> None:
         """Stop the driver and remove the container."""
         self._stack.close()
         self._link = None
 
+    def _restart(self, reason: str) -> CodeResult:
+        """Remove the container, and say why in the result."""
+        self.close()
+        return CodeResult("", "", f"{reason}. {RESTARTED}", None)
+
     def _start(self) -> Link:
         """Start the container and the driver, and wait until the driver is ready."""
+        link = Link(self._launch_driver())
+        # Runs before the Popen closes the pipes, which the reading thread uses.
+        self._stack.callback(link.close)
+        link.wait_until_ready()
+        self._link = link
+        return link
+
+    def _launch_driver(self) -> subprocess.Popen[bytes]:
+        """Start the container, and run the driver in it."""
         name = self._stack.enter_context(
             running_container(self._docker, self._workspace, self._image, self._network)
         )
         # The driver starts in / so that its own imports cannot pick up a module of
         # the same name from the workspace, such as json.py. It then moves itself.
-        process = self._stack.enter_context(
+        return self._stack.enter_context(
             subprocess.Popen(
                 [self._docker, "exec", "-i", "--workdir", "/"]
                 + [name, "python3", "-c", DRIVER_SOURCE],
@@ -165,12 +211,6 @@ class DockerCodeSession:
                 stderr=subprocess.STDOUT,  # so a start error reaches the host
             )
         )
-        link = Link(process)
-        # Runs before the Popen closes the pipes, which the reading thread uses.
-        self._stack.callback(link.close)
-        link.wait_until_ready()
-        self._link = link
-        return link
 
 
 @contextmanager

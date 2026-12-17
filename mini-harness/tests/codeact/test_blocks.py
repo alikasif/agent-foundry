@@ -1,3 +1,5 @@
+import pytest
+
 from mini_harness.codeact.blocks import Block, find_blocks
 
 
@@ -75,6 +77,42 @@ def test_a_block_that_is_never_closed_is_a_problem_and_not_run():
 
 def test_an_unknown_option_is_a_problem_naming_it():
     [block] = find_blocks("```python run speed=fast\nprint(1)\n```")
+
+    assert block.problem is not None
+    assert "speed=fast" in block.problem
+
+
+def test_a_block_has_a_time_limit_of_60_seconds_unless_it_asks_for_another():
+    [block] = find_blocks("```bash run\nls\n```")
+
+    assert block.timeout == 60
+
+
+def test_a_timeout_in_the_fence_is_read():
+    assert find_blocks("```bash run timeout=300\nsleep 200\n```") == [
+        Block("bash", "sleep 200", timeout=300)
+    ]
+
+
+@pytest.mark.parametrize("value", ["1", "600"])
+def test_the_ends_of_the_allowed_timeouts_are_accepted(value: str):
+    [block] = find_blocks(f"```python run timeout={value}\npass\n```")
+
+    assert block.problem is None
+    assert block.timeout == int(value)
+
+
+@pytest.mark.parametrize("value", ["0", "601", "x", "", "1.5", "-5", "5s", "9" * 5000])
+def test_a_timeout_that_is_not_a_whole_number_from_1_to_600_is_a_problem(value: str):
+    [block] = find_blocks(f"```python run timeout={value}\nprint(1)\n```")
+
+    assert block.problem is not None
+    assert f"timeout={value}" in block.problem
+    assert "1 to 600" in block.problem
+
+
+def test_a_timeout_with_other_words_after_run_still_names_the_unknown_one():
+    [block] = find_blocks("```python run timeout=5 speed=fast\nprint(1)\n```")
 
     assert block.problem is not None
     assert "speed=fast" in block.problem

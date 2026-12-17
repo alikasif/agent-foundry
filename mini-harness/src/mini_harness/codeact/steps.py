@@ -53,7 +53,7 @@ def run_block(block: Block, session: CodeSession, progress: Progress) -> CodeRes
         progress.refused(block.problem)
         return CodeResult("", "", block.problem, None)
     progress.started(block.language, block.code)
-    result = session.run(block.language, block.code)
+    result = session.run(block.language, block.code, block.timeout)
     if result.final is None:
         progress.finished(result)
     return result

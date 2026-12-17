@@ -71,6 +71,20 @@ def test_a_block_is_run_and_its_output_goes_back_to_the_model():
     assert state["messages"][-1].content == "It is 1024."
 
 
+def test_the_time_limit_in_the_fence_reaches_the_session():
+    reply = ends_normally(
+        "Slow.\n```bash run timeout=300\nsleep 200\n```\n```bash run\nls\n```"
+    )
+    model = ScriptedModel([reply, ends_normally("ok")])
+    session = FakeCodeSession([NOTHING, NOTHING])
+    agent = build_code_agent(model, session, FakeProgress(), "be brief")
+
+    ask(agent, "wait")
+
+    assert session.runs == [("bash", "sleep 200"), ("bash", "ls")]
+    assert session.timeouts == [300, 60]
+
+
 def test_a_traceback_goes_back_to_the_model():
     traceback = "Traceback (most recent call last):\nZeroDivisionError"
     model = ScriptedModel([run_block("1/0"), ends_normally("Fixed.")])

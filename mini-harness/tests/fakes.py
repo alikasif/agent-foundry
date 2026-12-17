@@ -41,15 +41,17 @@ class FakeSandbox:
 class FakeCodeSession:
     """A code session that returns the given results in order.
 
-    Records the (language, code) of each run.
+    Records the (language, code) and the time limit of each run.
     """
 
     def __init__(self, results: list[CodeResult]) -> None:
         self._results = list(results)
         self.runs: list[tuple[str, str]] = []
+        self.timeouts: list[int] = []
 
-    def run(self, language: str, code: str) -> CodeResult:
+    def run(self, language: str, code: str, timeout: int) -> CodeResult:
         self.runs.append((language, code))
+        self.timeouts.append(timeout)
         return self._results.pop(0)
 
 
