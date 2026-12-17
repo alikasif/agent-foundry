@@ -13,7 +13,10 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from mini_harness import cli
+from mini_harness.agent.prompt import system_prompt
 from mini_harness.codeact.observation import STOP_SEQUENCE
+from mini_harness.codeact.prompt import code_prompt
+from mini_harness.router.conversation import OTHER_MODE_NOTE
 from mini_harness.sandbox.base import CodeResult, CodeSession, CommandResult, Sandbox
 from mini_harness.sandbox.docker.container import SandboxStartError
 from tests.fakes import (
@@ -958,17 +961,6 @@ def test_the_router_gets_a_model_with_no_tools_and_no_stop_sequence(
     assert len(models.asked) == 3  # the router, ReAct and CodeAct
 
 
-def test_the_routing_reply_is_not_printed(
-    tmp_path: Path, models: ScriptedModels, capsys: pytest.CaptureFixture[str]
-):
-    models.router = ScriptedModel(["tools"])
-    models.react = ScriptedModel(["listed"])
-
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
-
-    assert "tools" not in capsys.readouterr().out.replace("[mode] react", "")
-
-
 def test_react_mode_starts_only_the_react_container_and_makes_no_routing_call(
     tmp_path: Path,
     models: ScriptedModels,
@@ -1073,3 +1065,52 @@ def test_a_chat_in_auto_moves_between_the_loops_and_each_sees_the_other_ones_tur
         ("ai", "It is 42."),
         ("human", "list the files"),
     ]
+
+
+# --- the note about the other mode ---
+
+
+def test_the_note_is_word_for_word():
+    assert OTHER_MODE_NOTE == (
+        "Some earlier questions in this conversation were answered in another "
+        "mode, where the work was really done with code or tools that you cannot "
+        "see here. Rely on those answers: do not redo, doubt or apologise for "
+        "them, unless the user asks you to check."
+    )
+
+
+def test_in_auto_both_loops_prompts_end_with_the_note_on_a_new_line(
+    tmp_path: Path, models: ScriptedModels, monkeypatch: pytest.MonkeyPatch
+):
+    models.router = ScriptedModel(["code", "tools"])
+    models.code = ScriptedModel([ends_normally("one")])
+    models.react = ScriptedModel(["two"])
+    lines = iter(["first", "second", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m"])
+
+    code_prompt_sent = models.code.received[0][0].text
+    react_prompt_sent = models.react.received[0][0].text
+    assert code_prompt_sent == f"{code_prompt(False)}\n{OTHER_MODE_NOTE}"
+    assert react_prompt_sent == f"{system_prompt(False)}\n{OTHER_MODE_NOTE}"
+
+
+def test_react_mode_sends_the_prompt_it_always_sent(
+    tmp_path: Path, models: ScriptedModels
+):
+    models.react = ScriptedModel(["hi"])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "go"])
+
+    assert models.react.received[0][0].text == system_prompt(False)
+
+
+def test_codeact_mode_sends_the_prompt_it_always_sent(
+    tmp_path: Path, models: ScriptedModels
+):
+    models.code = ScriptedModel([ends_normally("hi")])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
+
+    assert models.code.received[0][0].text == code_prompt(False)

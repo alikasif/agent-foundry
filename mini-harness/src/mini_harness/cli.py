@@ -16,7 +16,7 @@ from mini_harness.codeact.observation import STOP_SEQUENCE
 from mini_harness.codeact.prompt import code_prompt
 from mini_harness.model.openrouter import openrouter_model
 from mini_harness.router.choose import Mode
-from mini_harness.router.conversation import Conversation
+from mini_harness.router.conversation import OTHER_MODE_NOTE, Conversation
 from mini_harness.sandbox.docker.container import SandboxStartError, docker_sandbox
 from mini_harness.sandbox.docker.session import docker_code_session
 from mini_harness.terminal.chat import chat, run_turn
@@ -131,6 +131,11 @@ def talk(conversation: Conversation, task: str | None) -> None:
         chat(conversation)
 
 
+def with_mode_note(args: argparse.Namespace, prompt: str) -> str:
+    """In auto, the loops are told that some answers come from the other one."""
+    return f"{prompt}\n{OTHER_MODE_NOTE}" if args.mode == "auto" else prompt
+
+
 @contextmanager
 def react_agent(
     args: argparse.Namespace, workspace: Workspace, search: SearchClient
@@ -142,7 +147,7 @@ def react_agent(
         yield build_agent(
             openrouter_model(args.model, tools),
             tools,
-            system_prompt(args.network),
+            with_mode_note(args, system_prompt(args.network)),
             args.max_steps,
         )
 
@@ -158,7 +163,7 @@ def codeact_agent(
             session,
             search,
             CodePrinter(),
-            code_prompt(args.network),
+            with_mode_note(args, code_prompt(args.network)),
             args.max_steps,
         )
 

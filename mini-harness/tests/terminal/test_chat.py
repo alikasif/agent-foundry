@@ -315,10 +315,20 @@ def test_the_mode_the_router_chose_is_printed_first_for_codeact(
     )
 
 
-def test_the_routing_reply_is_not_printed(capsys: pytest.CaptureFixture[str]):
-    run_turn(routed(["tools"], ["hi"], []), "hello")
+def test_a_streaming_routing_reply_is_not_printed(
+    capsys: pytest.CaptureFixture[str],
+):
+    router = StreamingModel(messages=iter([AIMessage("tools")]), streaming=True)
+    loops: dict[Mode, CompiledStateGraph] = {
+        "react": build_agent(ScriptedModel(["hi"]), [echo], "p"),
+        "codeact": build_code_agent(
+            ScriptedModel([]), FakeCodeSession([]), FakeSearch(), CodePrinter(), "p"
+        ),
+    }
 
-    assert "tools" not in capsys.readouterr().out.replace("[mode] react", "")
+    run_turn(Conversation(loops, router), "hello")
+
+    assert capsys.readouterr().out == "[mode] react\nhi\n"
 
 
 def test_a_conversation_with_one_loop_prints_no_mode_line(

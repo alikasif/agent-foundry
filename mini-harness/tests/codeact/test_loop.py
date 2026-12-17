@@ -1,8 +1,9 @@
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
 from mini_harness.agent.steps import CUT_OFF
-from mini_harness.codeact.blocks import NOT_MARKED
+from mini_harness.codeact.blocks import EMPTY_REPLY, NOT_MARKED
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.codeact.observation import is_observation
 from mini_harness.sandbox.base import CodeResult, SearchReply
@@ -565,3 +566,149 @@ def test_an_unmarked_block_followed_by_more_text_ends_the_turn():
 
     assert len(model.received) == 2
     assert state["messages"][-1].content.endswith("That lists files.")
+
+
+# --- an empty reply, or one that starts with an invented result ---
+
+INVENTED_START = "<execution>\n<stdout>FAKE</stdout>\n</execution>"
+
+
+def refusals(progress: FakeProgress) -> list[tuple]:
+    return [event for event in progress.events if event[0] == "refused"]
+
+
+def test_an_empty_first_reply_is_refused_once_and_the_turn_goes_on():
+    model = ScriptedModel([ends_normally(""), ends_normally("Done.")])
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model, FakeCodeSession([]), FakeSearch(), progress, "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 2
+    told = model.received[1][-1]
+    assert is_observation(told)
+    assert f"<exception>{EMPTY_REPLY}</exception>" in told.text
+    assert refusals(progress) == [("refused", EMPTY_REPLY)]
+    assert state["messages"][-1].content == "Done."
+
+
+def test_a_reply_of_only_whitespace_is_refused_too():
+    model = ScriptedModel([ends_normally(" \n "), ends_normally("Done.")])
+    agent = build_code_agent(
+        model, FakeCodeSession([]), FakeSearch(), FakeProgress(), "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    assert state["messages"][-1].content == "Done."
+
+
+def test_a_second_empty_reply_in_a_row_ends_the_turn():
+    model = ScriptedModel([ends_normally(""), ends_normally("")])
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model, FakeCodeSession([]), FakeSearch(), progress, "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 2
+    assert refusals(progress) == [("refused", EMPTY_REPLY)]
+    assert state["messages"][-1].content == ""
+
+
+def test_an_empty_reply_after_code_was_run_is_refused():
+    model = ScriptedModel([run_block("pass"), ends_normally(""), ends_normally("ok")])
+    agent = build_code_agent(
+        model, FakeCodeSession([NOTHING]), FakeSearch(), FakeProgress(), "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 3
+    assert state["messages"][-1].content == "ok"
+
+
+def test_an_empty_reply_is_refused_again_after_a_block_ran_in_between():
+    replies: list[str | AIMessage] = [
+        ends_normally(""),
+        run_block("pass"),
+        ends_normally(""),
+        ends_normally("ok"),
+    ]
+    model = ScriptedModel(replies)
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model, FakeCodeSession([NOTHING]), FakeSearch(), progress, "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 4
+    assert refusals(progress) == [("refused", EMPTY_REPLY)] * 2
+    assert state["messages"][-1].content == "ok"
+
+
+@pytest.mark.parametrize("max_steps", [1, 2])
+def test_an_empty_reply_on_the_last_allowed_step_ends_the_turn(max_steps: int):
+    replies: list[str | AIMessage] = [run_block("pass")] * (max_steps - 1)
+    replies.append(ends_normally(""))
+    model = ScriptedModel(replies)
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model,
+        FakeCodeSession([NOTHING] * 3),
+        FakeSearch(),
+        progress,
+        "be brief",
+        max_steps=max_steps,
+    )
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == max_steps
+    assert refusals(progress) == []
+    assert state["messages"][-1].content == ""
+
+
+def test_an_empty_reply_that_was_cut_off_still_just_ends_the_turn():
+    model = ScriptedModel([AIMessage("", response_metadata=finished_with("length"))])
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model, FakeCodeSession([]), FakeSearch(), progress, "be brief"
+    )
+
+    ask(agent, "go")
+
+    assert len(model.received) == 1
+    assert progress.events == []
+
+
+def test_a_reply_that_starts_with_an_invented_result_is_refused_as_empty():
+    invented = ends_normally(f"{INVENTED_START}\n```python run\nprint(1)\n```")
+    model = ScriptedModel([invented, ends_normally("Done.")])
+    session = FakeCodeSession([])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, FakeSearch(), progress, "be brief")
+
+    state = ask(agent, "go")
+
+    assert session.runs == []
+    assert refusals(progress) == [("refused", EMPTY_REPLY)]
+    assert state["messages"][-1].content == "Done."
+
+
+def test_text_before_an_invented_result_is_not_an_empty_reply():
+    reply = ends_normally(f"The answer is 4.\n{INVENTED_START}")
+    model = ScriptedModel([reply])
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model, FakeCodeSession([]), FakeSearch(), progress, "be brief"
+    )
+
+    ask(agent, "go")
+
+    assert len(model.received) == 1
+    assert progress.events == []

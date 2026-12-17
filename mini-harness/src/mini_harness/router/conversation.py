@@ -10,6 +10,13 @@ from mini_harness.router.choose import Choice, Exchange, Mode, choose_mode
 THREAD_ID = "chat"
 NO_REPLY = "(no reply)"
 STOPPED = "(stopped at the step limit, no answer)"
+# Added to both loops' prompts, as a loop sees only the answers of the other.
+OTHER_MODE_NOTE = (
+    "Some earlier questions in this conversation were answered in another mode, "
+    "where the work was really done with code or tools that you cannot see here. "
+    "Rely on those answers: do not redo, doubt or apologise for them, unless the "
+    "user asks you to check."
+)
 
 
 class Conversation:
@@ -30,15 +37,14 @@ class Conversation:
 
     @property
     def routes(self) -> bool:
-        """Whether a model chooses the loop. With one loop there is no choice."""
-        return len(self.agents) > 1
+        """Whether a model chooses the loop. Without a router, there is one loop."""
+        return self._router is not None
 
     def pick(self, question: str) -> Choice:
-        """The loop for this question. Only with several loops is a model asked."""
-        if not self.routes:
+        """The loop for this question. Only with a router is a model asked."""
+        if self._router is None:
             [mode] = self.agents
             return Choice(mode)
-        assert self._router is not None  # several loops are given a router
         return choose_mode(self._router, question, self._last)
 
     def finish(self, mode: Mode, question: str) -> None:

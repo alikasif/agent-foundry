@@ -5,15 +5,24 @@ from langgraph.graph import MessagesState
 
 from mini_harness.agent.steps import StateUpdate, shorten, unfinished
 from mini_harness.agent.text import clean_text
-from mini_harness.codeact.blocks import NOT_MARKED, Block, find_blocks, unmarked_ending
+from mini_harness.codeact.blocks import (
+    EMPTY_REPLY,
+    NOT_MARKED,
+    Block,
+    find_blocks,
+    is_empty,
+    unmarked_ending,
+)
 from mini_harness.codeact.observation import is_observation, observation
 from mini_harness.codeact.search import BlockSearch
 from mini_harness.sandbox.base import CodeResult, CodeSession
 from mini_harness.tools.web_search.tool import SearchClient
 
 NO_ANSWER = "(FINAL was called with no answer)"
-# What the model is shown when a reply ended with a block that was not marked run.
+# What the model is shown when a reply ended with a block that was not marked run,
+# and when a reply was empty.
 NOT_MARKED_NOTE = observation([CodeResult("", "", NOT_MARKED, None)])
+EMPTY_NOTE = observation([CodeResult("", "", EMPTY_REPLY, None)])
 
 
 class Progress(Protocol):
@@ -60,21 +69,35 @@ def code_step(
 def blocks_to_run(state: MessagesState, max_steps: int) -> list[Block]:
     """The blocks of the last reply that the code step handles.
 
-    A reply with none of its own, that ends with an unmarked block just after code
-    was run, gets that block back as a refused one, so the model is told once. If
-    the model was already told, ran nothing yet, or has no step left to send the
-    block again, the block is an example, or the answer.
+    A reply with none of its own may still be refused, so the model is told.
     """
-    *earlier, reply = state["messages"]
+    reply = state["messages"][-1]
     assert isinstance(reply, AIMessage)
     if blocks := find_blocks(reply.text):
         return blocks
-    just_after_code = bool(earlier) and is_observation(earlier[-1])
-    told_already = just_after_code and earlier[-1].text == NOT_MARKED_NOTE.text
-    if just_after_code and not told_already and not out_of_steps(state, max_steps):
-        ending = unmarked_ending(reply.text)
-        return [ending] if ending else []
-    return []
+    refusal = refused_reply(state, max_steps)
+    return [refusal] if refusal else []
+
+
+def refused_reply(state: MessagesState, max_steps: int) -> Block | None:
+    """A refused block for a reply with no block of its own, or None.
+
+    Two kinds of reply are refused, each once in a row: an empty one, and one that
+    ends with an unmarked block just after code was run (otherwise the block is an
+    example). Both are answers when no step is left to try again.
+    """
+    *earlier, reply = state["messages"]
+    assert isinstance(reply, AIMessage)
+    if out_of_steps(state, max_steps):
+        return None
+    last_told = earlier[-1].text if earlier and is_observation(earlier[-1]) else None
+    if is_empty(reply.text):
+        # A reply that was cut off is answered by the code step, with its own note.
+        empty = unfinished(reply) is None and last_told != EMPTY_NOTE.text
+        return Block("", "", problem=EMPTY_REPLY) if empty else None
+    if last_told is not None and last_told != NOT_MARKED_NOTE.text:
+        return unmarked_ending(reply.text)
+    return None
 
 
 def run_block(

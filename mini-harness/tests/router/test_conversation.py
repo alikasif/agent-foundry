@@ -27,9 +27,13 @@ def react_loop(model: ScriptedModel, max_steps: int = 30):
     return build_agent(model, [echo], "react prompt", max_steps)
 
 
-def code_loop(model: ScriptedModel, session: FakeCodeSession | None = None):
+def code_loop(
+    model: ScriptedModel, session: FakeCodeSession | None = None, max_steps: int = 30
+):
     session = session or FakeCodeSession([])
-    return build_code_agent(model, session, FakeSearch(), FakeProgress(), "code prompt")
+    return build_code_agent(
+        model, session, FakeSearch(), FakeProgress(), "code prompt", max_steps
+    )
 
 
 def turn(conversation: Conversation, mode: Mode, question: str) -> None:
@@ -45,16 +49,24 @@ def words(messages: list[BaseMessage]) -> list[tuple[str, str]]:
     return [(message.type, message.text) for message in messages[1:]]
 
 
-def test_with_one_loop_no_model_is_asked_and_that_mode_is_chosen():
-    router = ScriptedModel([])
-    conversation = Conversation({"codeact": code_loop(ScriptedModel([]))}, router)
+def test_with_no_router_the_only_loop_is_chosen():
+    conversation = Conversation({"codeact": code_loop(ScriptedModel([]))})
 
     choice = conversation.pick("anything")
 
     assert choice.mode == "codeact"
     assert choice.usage is None
-    assert router.received == []
     assert not conversation.routes
+
+
+def test_a_router_decides_even_with_one_loop():
+    router = ScriptedModel(["tools"])
+    conversation = Conversation({"react": react_loop(ScriptedModel([]))}, router)
+
+    conversation.pick("anything")
+
+    assert conversation.routes
+    assert len(router.received) == 1
 
 
 def test_with_two_loops_the_router_chooses_and_its_usage_is_kept():
@@ -207,3 +219,42 @@ def test_an_answer_with_a_run_block_is_not_run_by_the_other_loop():
 
     assert session.runs == []
     assert len(code.received) == 1
+
+
+def test_a_code_turn_stopped_at_the_step_limit_leaves_react_an_answer():
+    code = ScriptedModel([ends_normally("Again.\n```python run\npass\n```")] * 3)
+    session = FakeCodeSession([CodeResult("", "", None, None)] * 3)
+    react = ScriptedModel(["ok"])
+    conversation = Conversation(
+        {"react": react_loop(react), "codeact": code_loop(code, session, max_steps=2)},
+        ScriptedModel([]),
+    )
+
+    turn(conversation, "codeact", "loop forever")
+    turn(conversation, "react", "never mind")
+
+    assert words(react.received[0]) == [
+        ("human", "loop forever"),
+        ("ai", "(stopped at the step limit, no answer)"),
+        ("human", "never mind"),
+    ]
+
+
+def test_a_final_answer_of_the_code_loop_is_copied_to_react():
+    block = "Done.\n```python run\nprint('table')\nFINAL('the answer')\n```"
+    code = ScriptedModel([ends_normally(block)])
+    session = FakeCodeSession([CodeResult("table\n", "", None, "the answer")])
+    react = ScriptedModel(["ok"])
+    conversation = Conversation(
+        {"react": react_loop(react), "codeact": code_loop(code, session)},
+        ScriptedModel([]),
+    )
+
+    turn(conversation, "codeact", "what is it?")
+    turn(conversation, "react", "thanks")
+
+    assert words(react.received[0]) == [
+        ("human", "what is it?"),
+        ("ai", "table\nthe answer"),
+        ("human", "thanks"),
+    ]

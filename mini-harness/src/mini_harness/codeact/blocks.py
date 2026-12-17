@@ -14,6 +14,7 @@ NOT_MARKED = (
     "the block was not run because it isn't marked run; "
     "send it again marked run, or give the final answer"
 )
+EMPTY_REPLY = "your reply was empty; write a block marked run, or give the final answer"
 TIMEOUT_VALUE = re.compile(r"[0-9]{1,3}")  # short, so int() never sees a huge number
 
 
@@ -58,6 +59,12 @@ def find_blocks(reply: str) -> list[Block]:
     """
     blocks = [block_from(found) for found in fenced_blocks(split_lines(reply))]
     return [block for block in blocks if block is not None]
+
+
+def is_empty(reply: str) -> bool:
+    """Whether a reply says nothing: no text, or it starts with an invented result."""
+    text = reply.lstrip()
+    return not text or text.startswith(EXECUTION_OPEN)
 
 
 def unmarked_ending(reply: str) -> Block | None:
