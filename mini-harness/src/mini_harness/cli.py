@@ -167,6 +167,7 @@ def codeact_agent(
             search,
             CodePrinter(),
             with_mode_note(args, code_prompt(args.network)),
+            save,
             args.max_steps,
         )
 

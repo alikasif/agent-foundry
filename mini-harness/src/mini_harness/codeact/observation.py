@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from langchain_core.messages import BaseMessage, HumanMessage
 
-from mini_harness.agent.steps import shorten
+from mini_harness.agent.steps import Save, cut
 from mini_harness.agent.text import clean_text
 from mini_harness.sandbox.base import CodeResult
 
@@ -16,10 +16,13 @@ STOP_SEQUENCE = "\n" + EXECUTION_OPEN
 PART_LIMIT = 4_000  # characters of each of stdout, stderr and exception
 
 
-def observation(results: Sequence[CodeResult]) -> HumanMessage:
-    """One message that shows the model what each block did."""
-    text = "\n".join(show(result) for result in results)
-    return HumanMessage(clean_text(text), additional_kwargs={TAG: True})
+def observation(results: Sequence[CodeResult], save: Save) -> HumanMessage:
+    """One message that shows the model what each block did.
+
+    A long part is cut, and saved whole to a file that the message names.
+    """
+    text = "\n".join(show(result, save) for result in results)
+    return HumanMessage(text, additional_kwargs={TAG: True})
 
 
 def is_observation(message: BaseMessage) -> bool:
@@ -27,10 +30,10 @@ def is_observation(message: BaseMessage) -> bool:
     return bool(message.additional_kwargs.get(TAG))
 
 
-def show(result: CodeResult) -> str:
+def show(result: CodeResult, save: Save) -> str:
     """One result as the model sees it: its three parts, each in its own tag."""
     stdout, stderr, exception = (
-        shorten(part, PART_LIMIT)
+        cut(clean_text(part), PART_LIMIT, save)
         for part in (result.stdout, result.stderr, result.exception or "")
     )
     return (

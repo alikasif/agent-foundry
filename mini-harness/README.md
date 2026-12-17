@@ -135,7 +135,7 @@ tokens: ...
 
 | Tool | What it does |
 |---|---|
-| `read_file` | Read a text file. |
+| `read_file` | Read a text file, or part of one: `start_line` (from 1) and `max_lines`. |
 | `write_file` | Create a file or replace it; makes missing folders. |
 | `list_files` | List one folder. |
 | `edit_file` | Replace one piece of text that appears exactly once. |
@@ -148,6 +148,39 @@ failure (a missing file, a timeout, a search limit) goes back to the model as a
 result, so it can try something else. A rejected OpenRouter or Tavily key is
 different: the model can't fix it, so the session ends with the error.
 
+## Long results
+
+A long result is not lost. The model is shown its start and its end, and the
+whole text is saved to a file in the workspace:
+
+```
+... [48,210 characters cut; the full text is in .mini-harness/outputs/3.txt] ...
+```
+
+- **When.** A ReAct tool result over 20,000 characters, a CodeAct answer over
+  20,000, and each of a CodeAct block's `stdout`, `stderr` and exception over
+  4,000. The container sends at most 200,000 characters of each, so above that
+  CodeAct still loses the middle: code that expects more should write a file.
+- **Reading it back.** Both loops use the same folder and numbering (1, 2, 3...
+  for each run), so either can read what the other saved. ReAct calls
+  `read_file` with the path, CodeAct code or `bash` opens it. The model sees the
+  path in the note.
+- **`read_file` in parts.** `start_line` (the first line is 1) and `max_lines`
+  (at least 1, optional) choose the lines. A file that fits in 20,000 characters
+  is returned whole, as before. A bigger one comes in parts of whole lines, each
+  ending in `[lines 1 to 812 of 5,000; go on with start_line=813]`. A part never
+  exceeds the limit, so it is never saved again. A start line past the end is an
+  error that gives the number of lines. A single line longer than a part is cut
+  by characters, and its note points to `bash`.
+- **Where, and when it is deleted.** In `.mini-harness/outputs/`, which is
+  deleted when the program exits and at start-up (a crash can leave files
+  behind). `.mini-harness/` goes too if that leaves it empty; anything else in it
+  stays. Links are never followed: if `.mini-harness` or `outputs` is a link, or
+  something else that stops it being cleared, the program does not start and says
+  why. If clearing fails at exit, it prints a warning and exits as usual.
+- **If saving fails** (full disk, no permission, a file or link in the way), the
+  result is cut as before, with no path.
+
 ## How a CodeAct block works
 
 The model writes a fenced block whose first line is ` ```python run `,
@@ -159,7 +192,8 @@ The model writes a fenced block whose first line is ` ```python run `,
 - **Several blocks in one reply** run in order. Their results go back to the
   model in one message.
 - **What the model sees** is the `stdout`, `stderr` and exception of each block,
-  each cut to 4,000 characters (the start and the end are kept).
+  each cut to 4,000 characters (the start and the end are kept, and the whole
+  text is saved: see Long results).
 - **Variables.** Python keeps its variables, imports and functions between blocks
   and between your messages, until the session is restarted or the program ends.
   bash and awk start fresh each time; files in `/workspace` stay. Code starts in
@@ -167,7 +201,8 @@ The model writes a fenced block whose first line is ` ```python run `,
 - **`FINAL(answer)`** is a Python function. It ends the block, skips the blocks
   after it, and makes `answer` the answer to you. What the block printed is shown
   above the answer. `except Exception` cannot catch it. You see both in full (up
-  to 200,000 characters each); the conversation keeps a copy cut to about 20,000.
+  to 200,000 characters each); the conversation keeps a copy cut to about 20,000,
+  and the whole answer is saved.
 - **`web_search(query, max_results=5)`** is a Python function. It returns a list
   of dicts with `title`, `url` and `content`. `max_results` is 1 to 10, and a
   query is at most 1,000 characters. It raises `SearchError` if the search fails
@@ -211,14 +246,15 @@ what, with line numbers.
    routing.
 5. `agent/steps.py`: what each node does. The model replies; if it asked for
    tools they run and the model is called again; otherwise the turn ends.
-   It also holds the step limit and the cap on result size. The model step is
-   shared with CodeAct.
+   It also holds the step limit and the cap on result size, which saves what it
+   cuts. The model step is shared with CodeAct.
 6. `agent/prompt.py`: the ReAct system prompt. `model/openrouter.py`: the model,
    with the tools bound to it, or a stop sequence.
 7. `tools/registry.py`: the list of tools the model is given.
 8. `tools/<name>/`: the code of each tool (`read_file`, `write_file` and
    `list_files` share `tools/filesystem/`). `tools/errors.py` has `ToolError`,
-   the failure the model is allowed to see.
+   the failure the model is allowed to see. `workspace/outputs.py` saves the long
+   results and deletes them at exit.
 9. `sandbox/docker/container.py`: the container behind `bash`.
 10. `codeact/graph.py`: the CodeAct loop. Two nodes, model and code.
     `codeact/steps.py`: the code step runs the blocks in a reply and the loop goes
@@ -323,11 +359,14 @@ uv run ruff format .       # formatting
 - Tool use varies by model. Pick one that OpenRouter lists as supporting tools.
 - Long sessions can outgrow the model's context, because there is no
   compaction.
+- Long results are saved as files in the workspace, in `.mini-harness/outputs/`,
+  until the program exits. Anything else that can read the workspace can read
+  them, and a crash or a kill leaves them there until the next start.
 - Memory is kept only while the program runs. When you exit, the conversation
   and Python's variables are gone.
 - CodeAct depends on how well the model writes code. It was tried with one model.
   Printing too much still fills the conversation: each part of a result is cut to
-  4,000 characters, but many blocks add up.
+  4,000 characters (the whole is saved to a file), but many blocks add up.
 - Background processes started by a ReAct `bash` command are stopped when that
   command ends.
 - In CodeAct, the programs a bash or awk block started are stopped when it ends,

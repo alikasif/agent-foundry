@@ -3,7 +3,7 @@ from typing import Literal, Protocol
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import MessagesState
 
-from mini_harness.agent.steps import StateUpdate, shorten, unfinished
+from mini_harness.agent.steps import RESULT_LIMIT, Save, StateUpdate, cut, unfinished
 from mini_harness.agent.text import clean_text
 from mini_harness.codeact.blocks import (
     EMPTY_REPLY,
@@ -19,10 +19,17 @@ from mini_harness.sandbox.base import CodeResult, CodeSession
 from mini_harness.tools.web_search.tool import SearchClient
 
 NO_ANSWER = "(FINAL was called with no answer)"
+
+
+def never_saved(text: str) -> str:
+    """The save for a fixed note, which is far too short to be saved."""
+    raise AssertionError(f"a fixed note was long enough to be saved: {text!r}")
+
+
 # What the model is shown when a reply ended with a block that was not marked run,
 # and when a reply was empty.
-NOT_MARKED_NOTE = observation([CodeResult("", "", NOT_MARKED, None)])
-EMPTY_NOTE = observation([CodeResult("", "", EMPTY_REPLY, None)])
+NOT_MARKED_NOTE = observation([CodeResult("", "", NOT_MARKED, None)], never_saved)
+EMPTY_NOTE = observation([CodeResult("", "", EMPTY_REPLY, None)], never_saved)
 
 
 class Progress(Protocol):
@@ -44,6 +51,7 @@ def code_step(
     session: CodeSession,
     client: SearchClient,
     progress: Progress,
+    save: Save,
     max_steps: int,
 ) -> StateUpdate:
     """Run the blocks in the last reply in order, and show the model the results.
@@ -55,15 +63,16 @@ def code_step(
     assert isinstance(reply, AIMessage)  # after_model only routes here after a reply
     if reason := unfinished(reply):
         progress.refused(reason)
-        return {"messages": [observation([CodeResult("", "", reason, None)])]}
+        return {"messages": [observation([CodeResult("", "", reason, None)], save)]}
     results: list[CodeResult] = []
     for block in blocks_to_run(state, max_steps):
         results.append(run_block(block, session, client, progress))
         if results[-1].final is not None:
             answer = clean_text(answer_text(results[-1]))
             progress.answered(answer)
-            return {"messages": [observation(results), AIMessage(shorten(answer))]}
-    return {"messages": [observation(results)]}
+            observed = observation(results, save)
+            return {"messages": [observed, AIMessage(cut(answer, RESULT_LIMIT, save))]}
+    return {"messages": [observation(results, save)]}
 
 
 def blocks_to_run(state: MessagesState, max_steps: int) -> list[Block]:

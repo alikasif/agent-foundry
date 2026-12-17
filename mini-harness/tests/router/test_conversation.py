@@ -33,7 +33,13 @@ def code_loop(
 ):
     session = session or FakeCodeSession([])
     return build_code_agent(
-        model, session, FakeSearch(), FakeProgress(), "code prompt", max_steps
+        model,
+        session,
+        FakeSearch(),
+        FakeProgress(),
+        "code prompt",
+        FakeSave(),
+        max_steps,
     )
 
 

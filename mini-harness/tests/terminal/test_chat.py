@@ -156,7 +156,13 @@ def test_a_code_loop_cut_short_by_the_step_limit_is_announced(
     model = ScriptedModel([*blocks])
     session = FakeCodeSession([CodeResult("", "", None, None) for _ in range(5)])
     agent = build_code_agent(
-        model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=2
+        model,
+        session,
+        FakeSearch(),
+        FakeProgress(),
+        "be brief",
+        FakeSave(),
+        max_steps=2,
     )
 
     run_turn(alone(agent, "codeact"), "go")
@@ -171,7 +177,13 @@ def test_no_limit_notice_when_the_code_loop_answers(
     model = ScriptedModel([block, ends_normally("all done")])
     session = FakeCodeSession([CodeResult("", "", None, None)])
     agent = build_code_agent(
-        model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=2
+        model,
+        session,
+        FakeSearch(),
+        FakeProgress(),
+        "be brief",
+        FakeSave(),
+        max_steps=2,
     )
 
     run_turn(alone(agent, "codeact"), "go")
@@ -188,7 +200,9 @@ def test_a_final_answer_is_printed_once_after_what_the_block_printed(
 ):
     model = ScriptedModel([code_block("print('table')\nFINAL('answer')")])
     session = FakeCodeSession([CodeResult("table\n", "", None, "answer")])
-    agent = build_code_agent(model, session, FakeSearch(), CodePrinter(), "be brief")
+    agent = build_code_agent(
+        model, session, FakeSearch(), CodePrinter(), "be brief", FakeSave()
+    )
 
     run_turn(alone(agent, "codeact"), "go")
 
@@ -203,7 +217,13 @@ def test_a_final_answer_at_the_step_limit_is_not_reported_as_cut_short(
     model = ScriptedModel([code_block("FINAL(1)")])
     session = FakeCodeSession([CodeResult("", "", None, "1")])
     agent = build_code_agent(
-        model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=1
+        model,
+        session,
+        FakeSearch(),
+        FakeProgress(),
+        "be brief",
+        FakeSave(),
+        max_steps=1,
     )
 
     run_turn(alone(agent, "codeact"), "go")
@@ -216,7 +236,9 @@ def test_a_code_turn_prints_each_block_its_result_and_the_reply(
 ):
     model = ScriptedModel([code_block("print(2**10)"), ends_normally("It is 1024.")])
     session = FakeCodeSession([CodeResult("1024\n", "", None, None)])
-    agent = build_code_agent(model, session, FakeSearch(), CodePrinter(), "be brief")
+    agent = build_code_agent(
+        model, session, FakeSearch(), CodePrinter(), "be brief", FakeSave()
+    )
 
     run_turn(alone(agent, "codeact"), "go")
 
@@ -241,7 +263,12 @@ def test_reasoning_is_shown_as_a_thinking_line_in_codeact_mode(
     capsys: pytest.CaptureFixture[str],
 ):
     agent = build_code_agent(
-        streams_reasoning(), FakeCodeSession([]), FakeSearch(), CodePrinter(), "x"
+        streams_reasoning(),
+        FakeCodeSession([]),
+        FakeSearch(),
+        CodePrinter(),
+        "x",
+        FakeSave(),
     )
 
     run_turn(alone(agent, "codeact"), "go")
@@ -260,7 +287,12 @@ def test_chat_shows_the_reasoning_of_a_codeact_turn(
 ):
     type_lines(monkeypatch, ["hello"])
     agent = build_code_agent(
-        streams_reasoning(), FakeCodeSession([]), FakeSearch(), CodePrinter(), "x"
+        streams_reasoning(),
+        FakeCodeSession([]),
+        FakeSearch(),
+        CodePrinter(),
+        "x",
+        FakeSave(),
     )
 
     chat(alone(agent, "codeact"))
@@ -286,6 +318,7 @@ def routed(
             FakeSearch(),
             CodePrinter(),
             "code prompt",
+            FakeSave(),
         ),
     }
     return Conversation(loops, ScriptedModel(router_replies))
@@ -325,7 +358,12 @@ def test_a_streaming_routing_reply_is_not_printed(
     loops: dict[Mode, CompiledStateGraph] = {
         "react": build_agent(ScriptedModel(["hi"]), [echo], "p", FakeSave()),
         "codeact": build_code_agent(
-            ScriptedModel([]), FakeCodeSession([]), FakeSearch(), CodePrinter(), "p"
+            ScriptedModel([]),
+            FakeCodeSession([]),
+            FakeSearch(),
+            CodePrinter(),
+            "p",
+            FakeSave(),
         ),
     }
 
@@ -381,7 +419,12 @@ def test_the_next_question_is_routed_with_the_last_exchange(
     loops: dict[Mode, CompiledStateGraph] = {
         "react": build_agent(ScriptedModel(["one", "two"]), [], "p", FakeSave()),
         "codeact": build_code_agent(
-            ScriptedModel([]), FakeCodeSession([]), FakeSearch(), CodePrinter(), "p"
+            ScriptedModel([]),
+            FakeCodeSession([]),
+            FakeSearch(),
+            CodePrinter(),
+            "p",
+            FakeSave(),
         ),
     }
     conversation = Conversation(loops, router)

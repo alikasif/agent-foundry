@@ -1154,6 +1154,58 @@ def test_a_long_result_is_saved_while_the_agent_runs_and_removed_at_exit(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_code_output_is_saved_while_the_agent_runs_and_removed_at_exit(
+    tmp_path: Path, fake_code_docker: FakeCodeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    long_output = "".join(f"line {number}\n" for number in range(10_000))
+    fake_code_docker.results = [CodeResult(long_output, "", None, None)]
+    block = ends_normally("Run.\n```python run\nprint(many)\n```")
+    model = WatchesAFile([block, ends_normally("ok")], tmp_path / SAVED)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
+
+    code = cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"]
+    )
+
+    assert code == 0
+    assert model.contents == [None, long_output]
+    assert f"the full text is in {SAVED}" in model.received[1][-1].text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_in_auto_both_loops_share_one_numbering_and_each_can_read_the_others_files(
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    fake_code_docker: FakeCodeDocker,
+    models: ScriptedModels,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    long_output = "".join(f"line {number}\n" for number in range(10_000))
+    fake_docker.result = CommandResult(0, long_output, False)
+    fake_code_docker.results = [CodeResult(long_output, "", None, None)]
+    first = tmp_path / ".mini-harness" / "outputs" / "1.txt"
+    models.router = ScriptedModel(["tools", "code"])
+    models.react = ScriptedModel(
+        [call_tools(("bash", {"command": "seq 10000"})), "done"]
+    )
+    models.code = WatchesAFile(
+        [ends_normally("Run.\n```python run\nprint(many)\n```"), ends_normally("ok")],
+        first,
+    )
+    lines = iter(["first", "second", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m"])
+
+    assert models.code.contents[0] == f"exit code: 0\n{long_output}"
+    assert "the full text is in .mini-harness/outputs/2.txt" in (
+        models.code.received[1][-1].text
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_leftovers_of_a_crash_are_removed_at_start_up_and_user_files_stay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

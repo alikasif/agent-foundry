@@ -33,7 +33,7 @@ def test_variables_survive_a_react_turn_between_two_codeact_turns(
     react = build_agent(ScriptedModel(["Hello."]), [], "react prompt", FakeSave())
     with docker_code_session(tmp_path, IMAGE, network=False) as session:
         codeact = build_code_agent(
-            code_model, session, FakeSearch(), CodePrinter(), "code prompt"
+            code_model, session, FakeSearch(), CodePrinter(), "code prompt", FakeSave()
         )
         router = ScriptedModel(["code", "tools", "code"])
         conversation = Conversation({"react": react, "codeact": codeact}, router)

@@ -4,9 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from mini_harness.codeact.observation import observation
 from mini_harness.sandbox.base import SearchReply
 from mini_harness.sandbox.docker.container import docker_sandbox
 from mini_harness.sandbox.docker.session import docker_code_session
+from mini_harness.tools.filesystem.tools import filesystem_tools
 from mini_harness.workspace.outputs import OutputStore
 from mini_harness.workspace.paths import Workspace
 
@@ -59,3 +61,22 @@ def test_an_outputs_folder_the_code_turned_into_a_link_is_not_followed(
     with pytest.raises(OSError):
         store.save("second")
     assert sorted(path.name for path in (tmp_path / "docs").iterdir()) == ["keep.txt"]
+
+
+@pytest.mark.docker
+def test_what_a_code_block_printed_is_saved_whole_and_both_other_readers_get_it(
+    tmp_path: Path,
+):
+    workspace = Workspace(tmp_path)
+    code = "for number in range(1, 5001): print('row', number)"
+
+    with docker_code_session(tmp_path, IMAGE, network=False) as session:
+        result = session.run("python", code, TIMEOUT, no_search)
+    message = observation([result], OutputStore(workspace).save)
+
+    path = ".mini-harness/outputs/1.txt"
+    assert f"the full text is in {path}" in message.text
+    with docker_sandbox(tmp_path, IMAGE, network=False) as sandbox:
+        assert sandbox.run(f"cat {path}", TIMEOUT).output == result.stdout
+    read_file = {tool.name: tool for tool in filesystem_tools(workspace)}["read_file"]
+    assert read_file.invoke({"path": path, "start_line": 5_000}) == "row 5000\n"
