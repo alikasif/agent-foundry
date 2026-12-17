@@ -138,27 +138,40 @@ sandbox  -> nothing internal
 class CodeResult:
     stdout: str
     stderr: str
-    exception: str | None      # traceback, "exit code 2", "timed out after 60s", ...
-    final: str | None          # what FINAL was called with
+    exception: str | None  # traceback, "exit code 2", "timed out after 60s", ...
+    final: str | None  # what FINAL was called with
+
 
 @dataclass(frozen=True)
 class SearchReply:
     results: list[dict[str, str]]
     error: str | None = None
 
+
 Search = Callable[[str, int], SearchReply]
+
 
 class CodeSession(Protocol):
     """Runs code and keeps Python's variables between calls."""
-    def run(self, language: str, code: str, timeout: int, search: Search) -> CodeResult: ...
+
+    def run(
+        self, language: str, code: str, timeout: int, search: Search
+    ) -> CodeResult: ...
+
 
 # sandbox/docker/container.py
 @contextmanager
-def running_container(docker: str, workspace: Path, image: str, network: bool) -> Iterator[str]: ...
+def running_container(
+    docker: str, workspace: Path, image: str, network: bool
+) -> Iterator[str]: ...
+
 
 # sandbox/docker/session.py
 @contextmanager
-def docker_code_session(workspace: Path, image: str, network: bool) -> Iterator[CodeSession]: ...
+def docker_code_session(
+    workspace: Path, image: str, network: bool
+) -> Iterator[CodeSession]: ...
+
 
 # codeact/blocks.py
 @dataclass(frozen=True)
@@ -166,61 +179,93 @@ class Block:
     language: str
     code: str
     timeout: int
-    problem: str | None = None     # set when the block must not run
+    problem: str | None = None  # set when the block must not run
+
+
 def find_blocks(reply: str) -> list[Block]: ...
+
 
 # codeact/observation.py
 def observation(results: Sequence[CodeResult]) -> HumanMessage: ...
 def is_observation(message: BaseMessage) -> bool: ...
 
+
 # codeact/search.py
 class BlockSearch:
-    def __init__(self, client: SearchClient, searched: Callable[[str], None]) -> None: ...
+    def __init__(
+        self, client: SearchClient, searched: Callable[[str], None]
+    ) -> None: ...
     def __call__(self, query: str, max_results: int) -> SearchReply: ...
+
 
 # codeact/steps.py
 class Progress(Protocol):
     """Told what the code step is doing, as it happens."""
+
     def started(self, language: str, code: str) -> None: ...
     def searched(self, query: str) -> None: ...
     def finished(self, result: CodeResult) -> None: ...
     def answered(self, text: str) -> None: ...
-def code_step(state, session: CodeSession, client: SearchClient, progress: Progress) -> StateUpdate: ...
+
+
+def code_step(
+    state, session: CodeSession, client: SearchClient, progress: Progress
+) -> StateUpdate: ...
 def after_model(state: MessagesState) -> Literal["code", "__end__"]: ...
 def after_code(state: MessagesState, max_steps: int) -> Literal["model", "__end__"]: ...
 
+
 # codeact/graph.py, codeact/prompt.py
-def build_code_agent(model, session, client, progress, prompt, max_steps=30) -> CompiledStateGraph: ...
+def build_code_agent(
+    model, session, client, progress, prompt, max_steps=30
+) -> CompiledStateGraph: ...
 def code_prompt(network: bool) -> str: ...
 
+
 # agent/steps.py
-def unfinished(reply: AIMessage) -> str | None: ...   # why nothing may run, or None
+def unfinished(reply: AIMessage) -> str | None: ...  # why nothing may run, or None
+
 
 # tools/web_search/tool.py
-def search_web(client: SearchClient, query: str, max_results: int) -> list[dict[str, str]]: ...  # raises ToolError
+def search_web(
+    client: SearchClient, query: str, max_results: int
+) -> list[dict[str, str]]: ...  # raises ToolError
+
 
 # router/choose.py
 Mode = Literal["react", "codeact"]
+
+
 @dataclass(frozen=True)
 class Exchange:
     question: str
     answer: str
+
+
 @dataclass(frozen=True)
 class Choice:
     mode: Mode
     usage: UsageMetadata | None = None
+
+
 def choose_mode(model: Model, question: str, last: Exchange | None) -> Choice: ...
+
 
 # router/conversation.py
 class Conversation:
-    def __init__(self, agents: Mapping[Mode, CompiledStateGraph], router: Model | None = None) -> None: ...
+    def __init__(
+        self, agents: Mapping[Mode, CompiledStateGraph], router: Model | None = None
+    ) -> None: ...
     def pick(self, question: str) -> Choice: ...
     def finish(self, mode: Mode, question: str) -> None: ...
+
 
 # terminal
 def run_turn(conversation: Conversation, text: str) -> None: ...
 def chat(conversation: Conversation) -> None: ...
-class CodePrinter: ...   # satisfies Progress
+
+
+class CodePrinter: ...  # satisfies Progress
 ```
 
 ## 4. Pseudocode
