@@ -5,13 +5,15 @@ from langgraph.graph import MessagesState
 
 from mini_harness.agent.steps import StateUpdate, shorten, unfinished
 from mini_harness.agent.text import clean_text
-from mini_harness.codeact.blocks import Block, find_blocks
+from mini_harness.codeact.blocks import NOT_MARKED, Block, find_blocks, unmarked_ending
 from mini_harness.codeact.observation import is_observation, observation
 from mini_harness.codeact.search import BlockSearch
 from mini_harness.sandbox.base import CodeResult, CodeSession
 from mini_harness.tools.web_search.tool import SearchClient
 
 NO_ANSWER = "(FINAL was called with no answer)"
+# What the model is shown when a reply ended with a block that was not marked run.
+NOT_MARKED_NOTE = observation([CodeResult("", "", NOT_MARKED, None)])
 
 
 class Progress(Protocol):
@@ -45,13 +47,31 @@ def code_step(
         progress.refused(reason)
         return {"messages": [observation([CodeResult("", "", reason, None)])]}
     results: list[CodeResult] = []
-    for block in find_blocks(reply.text):
+    for block in blocks_to_run(state):
         results.append(run_block(block, session, client, progress))
         if results[-1].final is not None:
             answer = clean_text(answer_text(results[-1]))
             progress.answered(answer)
             return {"messages": [observation(results), AIMessage(shorten(answer))]}
     return {"messages": [observation(results)]}
+
+
+def blocks_to_run(state: MessagesState) -> list[Block]:
+    """The blocks of the last reply that the code step handles.
+
+    A reply with none of its own, that ends with an unmarked block just after code
+    was run, gets that block back as a refused one, so the model is told once. If
+    the model was already told, or ran nothing yet, the block is an example.
+    """
+    *earlier, reply = state["messages"]
+    assert isinstance(reply, AIMessage)
+    if blocks := find_blocks(reply.text):
+        return blocks
+    just_after_code = bool(earlier) and is_observation(earlier[-1])
+    if just_after_code and earlier[-1].text != NOT_MARKED_NOTE.text:
+        ending = unmarked_ending(reply.text)
+        return [ending] if ending else []
+    return []
 
 
 def run_block(
@@ -80,9 +100,9 @@ def answer_text(result: CodeResult) -> str:
 
 
 def after_model(state: MessagesState) -> Literal["code", "__end__"]:
-    """Run code if the reply has any blocks marked run, otherwise end the turn."""
+    """Go to the code step if the reply has blocks for it, otherwise end the turn."""
     reply = state["messages"][-1]
-    if isinstance(reply, AIMessage) and find_blocks(reply.text):
+    if isinstance(reply, AIMessage) and blocks_to_run(state):
         return "code"
     return "__end__"
 

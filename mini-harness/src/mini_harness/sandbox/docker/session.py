@@ -96,14 +96,29 @@ class Link:
         self._reader.daemon = True
         self._reader.start()
 
-    def send(self, message: Mapping[str, object]) -> None:
-        """Send a block, or the reply to a search, to the driver."""
+    def send(self, message: Mapping[str, object], deadline: float = math.inf) -> None:
+        """Send a block, or the reply to a search, to the driver.
+
+        A driver that does not read leaves the write blocked once the pipe is
+        full. So the driver is killed at `deadline` (of time.monotonic), and the
+        write fails. Raises TimeoutError if that is why.
+        """
         line = json.dumps(message).encode("utf-8") + b"\n"
+        timed_out = threading.Event()
+        timer = threading.Timer(
+            max(deadline - time.monotonic(), 0), self._kill, args=(timed_out,)
+        )
+        if deadline != math.inf:
+            timer.start()
         try:
             self._stdin.write(line)
             self._stdin.flush()
         except OSError as error:  # Windows raises a plain OSError, not BrokenPipe
+            if timed_out.is_set():
+                raise TimeoutError from error
             raise SessionEnded("the code session has ended") from error
+        finally:
+            timer.cancel()
 
     def receive(
         self, deadline: float = math.inf
@@ -134,6 +149,10 @@ class Link:
             raise SandboxStartError(str(ended)) from ended
         if not isinstance(first, Ready):
             raise SandboxStartError("the code driver did not start")
+
+    def _kill(self, timed_out: threading.Event) -> None:
+        timed_out.set()
+        self._process.kill()
 
     def close(self) -> None:
         """Kill the driver and wait for the reading thread to see its output end."""
@@ -183,15 +202,17 @@ class DockerCodeSession:
         """
         link = self._link or self._start()
         try:
-            link.send({"language": language, "code": code, "timeout": timeout})
             grace = 0 if language == "python" else DRIVER_GRACE_SECONDS
             deadline = time.monotonic() + timeout + grace
+            link.send(
+                {"language": language, "code": code, "timeout": timeout}, deadline
+            )
             reply = link.receive(deadline)
             while isinstance(reply, SearchRequest):
                 searching_since = time.monotonic()
                 answer = search(reply.query, reply.max_results)
-                link.send({"results": answer.results, "error": answer.error})
                 deadline += time.monotonic() - searching_since
+                link.send({"results": answer.results, "error": answer.error}, deadline)
                 reply = link.receive(deadline)
         except TimeoutError:
             return self._restart(f"timed out after {timeout}s")

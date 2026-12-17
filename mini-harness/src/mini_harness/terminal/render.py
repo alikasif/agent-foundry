@@ -15,9 +15,14 @@ RESET = "\x1b[0m"
 
 
 def one_line(text: str, width: int = 80) -> str:
-    """The non-empty lines of `text` joined with " | ", cut to `width`."""
+    """The non-empty lines of `text` joined with " | ", cut to `width`.
+
+    A character that is not printable, such as an escape code that would erase the
+    line from the terminal, is replaced; a tab becomes a space.
+    """
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    joined = " | ".join(lines)
+    joined = " | ".join(lines).replace("\t", " ")
+    joined = "".join(char if char.isprintable() else "\ufffd" for char in joined)
     return joined[:width] + "..." if len(joined) > width else joined
 
 
@@ -34,7 +39,8 @@ class Renderer:
         self._input_tokens = 0
         self._output_tokens = 0
         self._usage_reported = False
-        self._thinking_shown = False  # "thinking..." was printed, no line end yet
+        self._thinking_shown = False  # "thinking..." was printed for this reply
+        self._thinking_line_open = False  # ... and nothing has followed it yet
 
     def reasoning(self, text: str) -> None:
         """Print "thinking..." when a reply's reasoning starts, dim in a terminal.
@@ -42,7 +48,7 @@ class Renderer:
         The reasoning itself is not shown: it can run to dozens of lines.
         """
         if text and not self._thinking_shown:
-            self._thinking_shown = True
+            self._thinking_shown = self._thinking_line_open = True
             shown = f"{DIM}{THINKING}{RESET}" if sys.stdout.isatty() else THINKING
             print(shown, end="", flush=True)
 
@@ -54,8 +60,8 @@ class Renderer:
 
     def _end_thinking(self) -> None:
         """Start a new line after "thinking...", so the reply does not follow it."""
-        if self._thinking_shown:
-            self._thinking_shown = False
+        if self._thinking_line_open:
+            self._thinking_line_open = False
             print()
 
     def model_done(self, message: AIMessage) -> None:
@@ -71,6 +77,7 @@ class Renderer:
         else:
             print(message.text)
         self._streamed_this_reply = False
+        self._thinking_shown = False
         if message.response_metadata.get("finish_reason") == "length":
             print("(reply cut off by the output limit)")
         for call in message.tool_calls:

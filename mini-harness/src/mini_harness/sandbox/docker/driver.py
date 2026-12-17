@@ -20,6 +20,7 @@ import threading
 import traceback
 import types
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn, TextIO
@@ -87,20 +88,31 @@ class HostLink:
         self.writer.flush()
 
     def search(self, query: str, max_results: int) -> list[dict[str, str]]:
-        """Ask the host to search, and wait for its reply."""
-        with self.lock:
-            if not self.block_running:
-                raise SearchError("web_search works only while a block is running")
-            self.send({"type": "search", "query": query, "max_results": max_results})
-            reply = json.loads(self.reader.readline())
+        """Ask the host to search, and wait for its reply.
+
+        The exchange runs in a thread of its own, which is waited for. A signal
+        handler that raises, such as one for signal.alarm, only interrupts the wait.
+        The exchange still ends, and keeps the lock until then, so the reply cannot
+        be taken for the reply to the next search.
+        """
+        with ThreadPoolExecutor(max_workers=1) as exchange:
+            reply = exchange.submit(self._exchange, query, max_results).result()
         if reply["error"] is not None:
             raise SearchError(reply["error"])
         return reply["results"]
 
+    def _exchange(self, query: str, max_results: int) -> dict[str, Any]:
+        with self.lock:
+            if not self.block_running:
+                raise SearchError("web_search works only while a block is running")
+            self.send({"type": "search", "query": query, "max_results": max_results})
+            return json.loads(self.reader.readline())
+
     def end_block(self) -> None:
         """Stop searches from now on. A search under way is finished first."""
+        self.block_running = False  # at once, so searches still waiting are refused
         with self.lock:
-            self.block_running = False
+            pass
 
 
 # Private copies of stdin and stdout are the link, as the code's own are redirected.

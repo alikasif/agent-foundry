@@ -6,8 +6,8 @@ def code_prompt(network: bool) -> str:
     packages = (
         "Use whatever the task needs; you can install packages."
         if network
-        else "Use whatever the task needs from what is installed; "
-        "nothing can be downloaded."
+        else "Code has no network access, so it cannot reach the internet or install "
+        "packages: use what is installed."
     )
     return (
         "You are mini-harness, a helpful assistant working in a terminal. Be concise.\n"

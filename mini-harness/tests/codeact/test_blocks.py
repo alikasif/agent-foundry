@@ -1,6 +1,6 @@
 import pytest
 
-from mini_harness.codeact.blocks import Block, find_blocks
+from mini_harness.codeact.blocks import NOT_MARKED, Block, find_blocks, unmarked_ending
 
 
 def test_a_block_marked_run_is_found():
@@ -178,3 +178,51 @@ def test_execution_text_inside_a_fence_is_ordinary_code():
         "text = '\n<execution>\n'",
         "b",
     ]
+
+
+# --- a block that ends the reply without being marked run ---
+
+
+@pytest.mark.parametrize("language", ["python", "bash", "awk"])
+def test_an_unmarked_block_that_ends_the_reply_is_found_and_refused(language: str):
+    reply = f"Here it is.\n```{language}\nls\n```"
+
+    assert unmarked_ending(reply) == Block(language, "ls", problem=NOT_MARKED)
+
+
+def test_blank_lines_after_the_closing_fence_do_not_matter():
+    reply = "```bash\nls\n```\n\n  \n"
+
+    assert unmarked_ending(reply) == Block("bash", "ls", problem=NOT_MARKED)
+
+
+def test_an_unmarked_block_in_a_list_has_its_indent_removed():
+    reply = "1. Try:\n   ```python\n   if x:\n       pass\n   ```"
+
+    block = unmarked_ending(reply)
+
+    assert block == Block("python", "if x:\n    pass", problem=NOT_MARKED)
+
+
+def test_a_tilde_fence_counts_too():
+    assert unmarked_ending("~~~bash\nls\n~~~") == Block(
+        "bash", "ls", problem=NOT_MARKED
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "```bash\nls\n```\nThat is all.",  # text follows
+        "```json\n{}\n```",  # not a language the model can run
+        "```\nplain\n```",  # no language
+        "```bash\nls",  # never closed
+        "```python run\nprint(1)\n```",  # marked: find_blocks has it
+        "````markdown\n```bash\nls\n```\n````",  # an example in a longer fence
+        "```bash\nls\n```\n```json\n{}\n```",  # the last block is not runnable
+        "<execution>\n</execution>\n```bash\nls\n```",  # after an invented result
+        "Just an answer.",
+    ],
+)
+def test_other_endings_are_not_an_unmarked_block(reply: str):
+    assert unmarked_ending(reply) is None

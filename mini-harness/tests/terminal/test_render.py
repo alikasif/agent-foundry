@@ -135,6 +135,34 @@ def test_one_line_cuts_the_joined_text():
     assert one_line("abc\ndef", width=5) == "abc |..."
 
 
+def test_one_line_turns_a_tab_into_a_space():
+    assert one_line("a\tb") == "a b"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a\x1b[2K\x1b[1Ab",
+        "a\x08b",
+        "a\x1b]0;title\x07b",
+        "a\x7fb",
+        "a\x9bb",
+        "a\ud800b",
+    ],
+    ids=["erase line", "backspace", "window title", "delete", "csi", "surrogate"],
+)
+def test_one_line_replaces_characters_that_are_not_printable(text: str):
+    shown = one_line(text)
+
+    assert shown.isprintable()
+    assert shown.startswith("a")
+    assert "\ufffd" in shown
+
+
+def test_one_line_keeps_accents_and_emoji():
+    assert one_line("caf\u00e9 \U0001f600") == "caf\u00e9 \U0001f600"
+
+
 def test_one_line_of_blank_text_is_empty():
     assert one_line(" \n\n") == ""
 
@@ -236,6 +264,18 @@ def test_a_search_shows_its_query_indented_like_the_results(
     CodePrinter().searched("python release date")
 
     assert capsys.readouterr().out == "      search: python release date\n"
+
+
+def test_a_query_cannot_erase_its_own_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().searched("a\x1b[2K\x1b[1Ab")
+
+    assert "\x1b" not in capsys.readouterr().out
+
+
+def test_output_cannot_erase_its_own_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().finished(CodeResult("a\x1b[2Kb", "", None, None))
+
+    assert "\x1b" not in capsys.readouterr().out
 
 
 def test_a_long_query_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
@@ -359,3 +399,19 @@ def test_each_reply_has_its_own_thinking_line(capsys: pytest.CaptureFixture[str]
     renderer.model_done(AIMessage("B"))
 
     assert capsys.readouterr().out == "thinking...\nA\nthinking...\nB\n"
+
+
+def test_reasoning_that_arrives_after_text_does_not_print_thinking_again(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="one"))
+    on_token(printer, stream_chunk(text="Hello"))
+    on_token(printer, stream_chunk(reasoning="two"))
+    on_token(printer, stream_chunk(text=" world"))
+    on_token(printer, stream_chunk(reasoning="three"))
+    renderer.model_done(AIMessage("Hello world"))
+
+    assert capsys.readouterr().out == "thinking...\nHello world\n"

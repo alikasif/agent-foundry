@@ -2,6 +2,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
 from mini_harness.agent.steps import CUT_OFF
+from mini_harness.codeact.blocks import NOT_MARKED
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.codeact.observation import is_observation
 from mini_harness.sandbox.base import CodeResult, SearchReply
@@ -467,3 +468,82 @@ def test_a_run_block_inside_the_reasoning_is_never_run():
 
     assert session.runs == []
     assert state["messages"][-1].content == "All done."
+
+
+# --- a reply that ends with a block that is not marked run ---
+
+
+def unmarked(why: str = "Here it is.") -> AIMessage:
+    """A reply that ends with a bash block that was forgotten to be marked run."""
+    return ends_normally(f"{why}\n```bash\nls\n```")
+
+
+def test_an_unmarked_block_after_code_was_run_is_refused_and_the_turn_goes_on():
+    model = ScriptedModel([run_block("print(1)"), unmarked(), ends_normally("Done.")])
+    session = FakeCodeSession([CodeResult("1\n", "", None, None)])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, FakeSearch(), progress, "be brief")
+
+    state = ask(agent, "go")
+
+    assert session.runs == [("python", "print(1)")]  # the bash block was not run
+    assert len(model.received) == 3
+    assert state["messages"][-1].content == "Done."
+    told = model.received[2][-1]
+    assert is_observation(told)
+    assert f"<exception>{NOT_MARKED}</exception>" in told.text
+    assert progress.events[-1] == ("refused", NOT_MARKED)
+
+
+def test_an_unmarked_block_in_the_first_reply_ends_the_turn_as_an_example():
+    model = ScriptedModel([unmarked("Use it like this:")])
+    session = FakeCodeSession([])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, FakeSearch(), progress, "be brief")
+
+    state = ask(agent, "how do I list files?")
+
+    assert len(model.received) == 1
+    assert session.runs == []
+    assert progress.events == []
+    assert state["messages"][-1].content == "Use it like this:\n```bash\nls\n```"
+
+
+def test_a_second_unmarked_ending_in_a_row_ends_the_turn():
+    model = ScriptedModel([run_block("pass"), unmarked(), unmarked("Again.")])
+    session = FakeCodeSession([NOTHING])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, FakeSearch(), progress, "be brief")
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 3
+    assert [event for event in progress.events if event[0] == "refused"] == [
+        ("refused", NOT_MARKED)
+    ]
+    assert state["messages"][-1].content == "Again.\n```bash\nls\n```"
+
+
+def test_the_model_can_send_the_block_again_marked_run_after_the_note():
+    again = ends_normally("Again.\n```bash run\nls\n```")
+    model = ScriptedModel([run_block("pass"), unmarked(), again, ends_normally("ok")])
+    session = FakeCodeSession([NOTHING, CodeResult("a.txt\n", "", None, None)])
+    agent = build_code_agent(model, session, FakeSearch(), FakeProgress(), "be brief")
+
+    state = ask(agent, "go")
+
+    assert session.runs == [("python", "pass"), ("bash", "ls")]
+    assert state["messages"][-1].content == "ok"
+
+
+def test_an_unmarked_block_followed_by_more_text_ends_the_turn():
+    closing = ends_normally("Example:\n```bash\nls\n```\nThat lists files.")
+    model = ScriptedModel([run_block("pass"), closing])
+    agent = build_code_agent(
+        model, FakeCodeSession([NOTHING]), FakeSearch(), FakeProgress(), "be brief"
+    )
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 2
+    assert state["messages"][-1].content.endswith("That lists files.")

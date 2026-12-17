@@ -62,13 +62,19 @@ def test_prompt_says_what_web_search_returns_and_how_it_can_fail(network: bool):
 
 
 def test_prompt_says_what_can_be_installed_when_the_network_is_on():
-    assert "you can install packages" in code_prompt(network=True)
+    prompt = code_prompt(network=True)
+
+    assert "Use whatever the task needs; you can install packages." in prompt
+    assert "no network access" not in prompt
 
 
-def test_prompt_says_nothing_can_be_downloaded_when_the_network_is_off():
+def test_prompt_says_code_has_no_network_when_the_network_is_off():
     prompt = code_prompt(network=False)
 
-    assert "nothing can be downloaded" in prompt
+    assert (
+        "Code has no network access, so it cannot reach the internet or install "
+        "packages: use what is installed."
+    ) in prompt
     assert "you can install packages" not in prompt
 
 

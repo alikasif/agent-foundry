@@ -9,6 +9,11 @@ RUN_WORD = "run"
 MAX_EXTRA_INDENT = 3  # a closing fence may be indented this much more
 DEFAULT_TIMEOUT = 60  # seconds a block may run, unless its fence says `timeout=N`
 MAX_TIMEOUT = 600
+LANGUAGES = ("python", "bash", "awk")
+NOT_MARKED = (
+    "the block was not run because it isn't marked run; "
+    "send it again marked run, or give the final answer"
+)
 TIMEOUT_VALUE = re.compile(r"[0-9]{1,3}")  # short, so int() never sees a huge number
 
 
@@ -52,6 +57,37 @@ def find_blocks(reply: str) -> list[Block]:
         if block is not None:
             blocks.append(block)
     return blocks
+
+
+def unmarked_ending(reply: str) -> Block | None:
+    """A refused block, if the reply ends with a python, bash or awk block that is
+    not marked `run`: its closing fence is the last non-blank line.
+
+    A model that forgot the marker ends its reply like this, as if it had run the
+    code. An unmarked block further up, or in another language, is an example.
+    """
+    lines = re.split(r"\r?\n", reply.rstrip())
+    position = 0
+    while position < len(lines):
+        line = lines[position]
+        position += 1
+        if line.lstrip().startswith(EXECUTION_OPEN):
+            return None
+        fence = opening_fence(line)
+        if fence is None:
+            continue
+        body, closed = read_body(iter(lines[position:]), fence)
+        position += len(body) + closed
+        if closed and position == len(lines) and unmarked(fence):
+            code = "\n".join(remove_indent(line, fence.indent) for line in body)
+            return Block(fence.info.split()[0], code, problem=NOT_MARKED)
+    return None
+
+
+def unmarked(fence: Fence) -> bool:
+    """Whether the fence opens code in a language the model can run, without `run`."""
+    words = fence.info.split()
+    return bool(words) and words[0] in LANGUAGES and RUN_WORD not in words
 
 
 def opening_fence(line: str) -> Fence | None:

@@ -426,6 +426,34 @@ def test_the_limit_still_applies_to_the_time_after_the_search(make_session):
     assert 2 <= time.monotonic() - started < 6
 
 
+def test_a_driver_that_never_reads_the_reply_cannot_keep_the_block_running(
+    make_session,
+):
+    driver = (
+        READY + f"sys.stdin.readline()\nprint({SEARCH!r}, flush=True)\ntime.sleep(60)\n"
+    )
+    session = make_session(driver, ANSWERS_EVERY_BLOCK)
+    big = SearchReply([{"title": "t", "url": "u", "content": "x" * 20_000_000}])
+    started = time.monotonic()
+
+    failed = session.run("python", "x = 1", 2, Searches(big))
+
+    assert failed.exception == f"timed out after 2s. {RESTARTED}"
+    assert time.monotonic() - started < 15
+    assert session.run("python", "x = 1", TIMEOUT, no_search).stdout == "ok"
+
+
+def test_a_block_that_a_driver_never_reads_is_a_time_out_and_not_a_hang(make_session):
+    session = make_session(SAYS_NOTHING, ANSWERS_EVERY_BLOCK)
+    started = time.monotonic()
+
+    failed = session.run("python", "x" * 20_000_000, 2, no_search)
+
+    assert failed.exception == f"timed out after 2s. {RESTARTED}"
+    assert time.monotonic() - started < 15
+    assert session.run("python", "x = 1", TIMEOUT, no_search).stdout == "ok"
+
+
 @pytest.mark.parametrize(
     "line",
     [
@@ -1516,3 +1544,61 @@ def test_a_search_that_raises_ends_the_program_and_the_container_is_still_remove
         running.run("python", "web_search('x')", TIMEOUT, rejected)
 
     assert not container_exists(short_id.stdout.strip())
+
+
+@pytest.mark.docker
+def test_a_search_cut_short_by_a_signal_does_not_give_the_next_search_its_results(
+    session: DockerCodeSession,
+):
+    code = """\
+import signal
+
+def give_up(*args):
+    raise TimeoutError('too slow')
+
+signal.signal(signal.SIGALRM, give_up)
+signal.alarm(1)
+try:
+    web_search('FIRST')
+except TimeoutError:
+    print('interrupted')
+print(web_search('SECOND')[0]['title'])
+x = 5
+"""
+
+    def slow_echo(query: str, max_results: int) -> SearchReply:
+        time.sleep(2 if query == "FIRST" else 0)
+        return echo(query, max_results)
+
+    result = session.run("python", code, TIMEOUT, slow_echo)
+
+    assert result == CodeResult("interrupted\nSECOND\n", "", None, None)
+    assert session.run("python", "print(x)", TIMEOUT, no_search).stdout == "5\n"
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize("ending", ["FINAL('done')", "raise ValueError('stop')"])
+def test_searches_still_queued_in_threads_are_not_made_when_the_block_ends(
+    ending: str, session: DockerCodeSession
+):
+    code = f"""\
+import threading, time
+
+def work():
+    try:
+        web_search('queued')
+    except SearchError:
+        pass
+
+for _ in range(50):
+    threading.Thread(target=work).start()
+time.sleep(0.3)
+{ending}
+"""
+    searches = Searches(SearchReply([]), seconds=0.5)
+    started = time.monotonic()
+
+    session.run("python", code, TIMEOUT, searches)
+
+    assert len(searches.calls) == 1  # only the one under way is finished
+    assert time.monotonic() - started < 5
