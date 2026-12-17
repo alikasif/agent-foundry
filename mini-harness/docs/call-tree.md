@@ -37,11 +37,11 @@ main                            cli.py:197
 │  │  ├─ with_mode_note         cli.py:134   adds OTHER_MODE_NOTE in auto
 │  │  └─ build_agent            agent/graph.py:18
 │  ├─ codeact_agent             cli.py:156   (the "codeact" opener)
-│  │  ├─ docker_code_session    sandbox/docker/session.py:264
+│  │  ├─ docker_code_session    sandbox/docker/session.py:258
 │  │  │  ├─ find_docker         sandbox/docker/container.py:66
-│  │  │  └─ DockerCodeSession   sandbox/docker/session.py:181   no container yet
+│  │  │  └─ DockerCodeSession   sandbox/docker/session.py:175   no container yet
 │  │  ├─ openrouter_model       model/openrouter.py:10   with the stop sequence
-│  │  ├─ CodePrinter            terminal/render.py:148
+│  │  ├─ CodePrinter            terminal/render.py:152
 │  │  ├─ code_prompt            codeact/prompt.py:4
 │  │  ├─ with_mode_note         cli.py:134
 │  │  └─ build_code_agent       codeact/graph.py:13
@@ -64,12 +64,12 @@ chat                        terminal/chat.py:50
    ├─ Conversation.pick     router/conversation.py:43
    │  └─ choose_mode        router/choose.py:33   auto only: one model call
    │     └─ task_text       router/choose.py:45   the task, and the last question and answer
-   ├─ Renderer.routed       terminal/render.py:99   prints [mode], auto only
+   ├─ Renderer.routed       terminal/render.py:103   prints [mode], auto only
    ├─ agent.stream          LangGraph runs the chosen loop: part 3 or part 6
-   ├─ Renderer.model_done   terminal/render.py:74   after each model_step
-   ├─ Renderer.tool_result  terminal/render.py:110   after each tool_step (ReAct)
+   ├─ Renderer.model_done   terminal/render.py:78   after each model_step
+   ├─ Renderer.tool_result  terminal/render.py:114   after each tool_step (ReAct)
    ├─ Conversation.finish   router/conversation.py:50   copies question and answer to the other loop
-   └─ Renderer.turn_done    terminal/render.py:114   once, at the end
+   └─ Renderer.turn_done    terminal/render.py:118   once, at the end
 ```
 
 Without a router (`--mode react` or `codeact`), `pick` returns the only loop and
@@ -81,8 +81,8 @@ no model is called.
 agent.stream                            LangGraph runs the graph from build_agent
 ├─ model_step                           agent/steps.py:38
 │  ├─ model.invoke                      the OpenRouter request
-│  │  └─ TokenPrinter.on_llm_new_token  terminal/render.py:132
-│  │     └─ Renderer.token              terminal/render.py:62   prints live
+│  │  └─ TokenPrinter.on_llm_new_token  terminal/render.py:136
+│  │     └─ Renderer.token              terminal/render.py:66   prints live
 │  ├─ fill_in_missing_call_fields       agent/steps.py:46
 │  └─ clean_reply                       agent/steps.py:58
 │     └─ clean_nested                   agent/steps.py:71
@@ -153,11 +153,11 @@ agent.stream                              LangGraph runs the graph from build_co
 │     ├─ find_blocks                      codeact/blocks.py:53
 │     │  ├─ split_lines                   codeact/blocks.py:87
 │     │  ├─ fenced_blocks                 codeact/blocks.py:92   stops at an invented <execution>
-│     │  │  ├─ opening_fence              codeact/blocks.py:114
-│     │  │  ├─ read_body                  codeact/blocks.py:124
-│     │  │  └─ closes                     codeact/blocks.py:134
-│     │  └─ block_from                    codeact/blocks.py:149   only fences marked run
-│     │     └─ read_options               codeact/blocks.py:161   timeout=N
+│     │  │  ├─ opening_fence              codeact/blocks.py:115
+│     │  │  ├─ read_body                  codeact/blocks.py:125
+│     │  │  └─ closes                     codeact/blocks.py:135
+│     │  └─ block_from                    codeact/blocks.py:150   only fences marked run
+│     │     └─ read_options               codeact/blocks.py:162   timeout=N
 │     └─ refused_reply                    codeact/steps.py:82   no block: an empty reply, or a forgotten run
 │        ├─ out_of_steps                  codeact/steps.py:143
 │        ├─ is_empty                      codeact/blocks.py:64
@@ -167,17 +167,17 @@ agent.stream                              LangGraph runs the graph from build_co
 │  ├─ unfinished                          agent/steps.py:99   reply cut off: nothing runs
 │  ├─ blocks_to_run                       codeact/steps.py:69   again, to get the blocks
 │  ├─ run_block, for each block in order  codeact/steps.py:103
-│  │  ├─ CodePrinter.refused              terminal/render.py:155   block has a problem: not run
-│  │  ├─ CodePrinter.started              terminal/render.py:151
-│  │  ├─ BlockSearch                      codeact/search.py:11   a new one for each block
+│  │  ├─ CodePrinter.refused              terminal/render.py:159   block has a problem: not run
+│  │  ├─ CodePrinter.started              terminal/render.py:155
+│  │  ├─ BlockSearch                      codeact/search.py:12   a new one for each block
 │  │  ├─ CodeSession.run                  sandbox/base.py:44   see part 7
-│  │  │  └─ BlockSearch.__call__          codeact/search.py:22   for each web_search in the code
-│  │  │     ├─ CodePrinter.searched       terminal/render.py:158
+│  │  │  └─ BlockSearch.__call__          codeact/search.py:23   for each web_search in the code
+│  │  │     ├─ CodePrinter.searched       terminal/render.py:162
 │  │  │     └─ search_web                 tools/web_search/tool.py:42
-│  │  └─ CodePrinter.finished             terminal/render.py:161   not shown when FINAL was called
+│  │  └─ CodePrinter.finished             terminal/render.py:165   not shown when FINAL was called
 │  ├─ FINAL was called: the rest is skipped
 │  │  ├─ answer_text                      codeact/steps.py:118   what the block printed, then the answer
-│  │  └─ CodePrinter.answered             terminal/render.py:174
+│  │  └─ CodePrinter.answered             terminal/render.py:178
 │  └─ observation                         codeact/observation.py:19   one message for all the results
 │     └─ show                             codeact/observation.py:30   stdout, stderr, exception, each capped
 └─ after_code                             codeact/steps.py:136   answer given or no steps left? else model_step
@@ -198,31 +198,31 @@ user typed.
 
 ```
 CodeSession.run                              sandbox/base.py:44   the interface
-└─ DockerCodeSession.run                     sandbox/docker/session.py:192
-   ├─ DockerCodeSession._start, first block  sandbox/docker/session.py:236
-   │  ├─ DockerCodeSession._launch_driver    sandbox/docker/session.py:245
+└─ DockerCodeSession.run                     sandbox/docker/session.py:186
+   ├─ DockerCodeSession._start, first block  sandbox/docker/session.py:230
+   │  ├─ DockerCodeSession._launch_driver    sandbox/docker/session.py:239
    │  │  ├─ running_container                sandbox/docker/container.py:89
    │  │  │  └─ start_container               sandbox/docker/container.py:124
    │  │  └─ DRIVER_SOURCE                    sandbox/docker/session.py:23   the driver file, run by docker exec -i ... python3 -c
-   │  ├─ Link                                sandbox/docker/session.py:81
-   │  │  └─ Link._read                       sandbox/docker/session.py:167   reader thread
-   │  └─ Link.wait_until_ready               sandbox/docker/session.py:140   waits for "ready"
-   ├─ Link.send                              sandbox/docker/session.py:99   language, code, timeout
-   ├─ Link.receive                           sandbox/docker/session.py:122
-   │  └─ Link._next_line                     sandbox/docker/session.py:172
+   │  ├─ Link                                sandbox/docker/session.py:73
+   │  │  └─ Link._read                       sandbox/docker/session.py:161   reader thread
+   │  └─ Link.wait_until_ready               sandbox/docker/session.py:135   waits for "ready"
+   ├─ Link.send                              sandbox/docker/session.py:91   language, code, timeout
+   ├─ Link.receive                           sandbox/docker/session.py:114
+   │  └─ Link._next_line                     sandbox/docker/session.py:166
    ├─ while the reply is a search request
    │  ├─ search(query, max_results)          the BlockSearch from part 6
    │  └─ Link.send                           the results; the time taken is added to the deadline
    ├─ timeout, a bad or missing reply
-   │  └─ DockerCodeSession._restart          sandbox/docker/session.py:231
-   │     └─ DockerCodeSession.close          sandbox/docker/session.py:226
-   │        ├─ Link.close                    sandbox/docker/session.py:156   kills the driver
+   │  └─ DockerCodeSession._restart          sandbox/docker/session.py:225
+   │     └─ DockerCodeSession.close          sandbox/docker/session.py:220
+   │        ├─ Link.close                    sandbox/docker/session.py:150   kills the driver
    │        └─ remove_container              sandbox/docker/container.py:109
    └─ CodeResult from the "done" message     sandbox/base.py:20
 ```
 
 A restart removes the container, so Python's variables are gone. The next block
-starts a new container. `docker_code_session` (`sandbox/docker/session.py:264`)
+starts a new container. `docker_code_session` (`sandbox/docker/session.py:258`)
 calls `close` when the program ends.
 
 ## 8. Running a block: inside the container
@@ -286,4 +286,4 @@ and `tests/codeact/test_loop.py`. They drive the real loops with a scripted mode
 | Which blocks were found in a reply | `blocks_to_run`, `codeact/steps.py:69` |
 | What a block gave back | `run_block`, `codeact/steps.py:103` |
 | Why the CodeAct loop went on or stopped | `after_code`, `codeact/steps.py:136` |
-| What the host sends and gets back | `DockerCodeSession.run`, `sandbox/docker/session.py:192` |
+| What the host sends and gets back | `DockerCodeSession.run`, `sandbox/docker/session.py:186` |

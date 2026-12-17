@@ -176,12 +176,12 @@ The model writes a fenced block whose first line is ` ```python run `,
   gets a `SearchError`). The time a search takes does not count towards the
   block's time limit.
 - **Time limit.** A block may run 60 seconds. Add `timeout=N` to the first line,
-  as in ` ```bash run timeout=300 `, for up to 600. A bash or awk block that runs
-  over is stopped, the result says so, and Python's variables stay. A Python block that runs over cannot
-  be stopped from inside, so the container is removed: variables and installed
-  packages are gone, and the result says so. The next block starts a new
-  container. The same happens if the session dies, for example from running out
-  of memory. Files in the workspace stay.
+  as in ` ```bash run timeout=300 `, for up to 600. A bash or awk block that
+  runs over is stopped, the result says so, and Python's variables stay. A
+  Python block that runs over cannot be stopped from inside, so the container
+  is removed: variables and installed packages are gone, and the result says
+  so. The next block starts a new container. The same happens if the session
+  dies, for example from running out of memory. Files in the workspace stay.
 - **awk** gets no input unless its first line names a file, relative to the
   workspace: `# input: data.txt`.
 - **Blocks that are not run.** A block that is not closed, or has an unknown
@@ -335,6 +335,8 @@ uv run ruff format .       # formatting
   programs started from Python are not stopped: they run until the session is
   restarted or the program ends. Output from a thread left running can appear in
   the output of the next block.
+- Programs started by Python code keep running until the session ends, also
+  during ReAct turns, and can change workspace files meanwhile.
 - The containers are removed when the program ends. Pressing Ctrl+C twice in quick
   succession while one is being removed, or closing the window, can leave it
   running. List it with `docker ps -a --filter label=mini-harness` and remove it
