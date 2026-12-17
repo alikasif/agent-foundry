@@ -81,8 +81,8 @@ In auto, both prompts also say that some earlier answers were worked out in the
 other mode, so the model relies on them. If a message is stopped at the step
 limit, the other loop is told there was no answer.
 
-Each message in auto costs one extra short call, even a greeting. The task cannot
-switch mode halfway, and a loop sees only the answers of the other.
+Each message in auto costs one extra short call, even a greeting. A task cannot
+switch mode halfway.
 
 Measured on 2026-12-17 with one model, three runs each (token figures are
 averages per run):
@@ -116,13 +116,12 @@ import csv
 [run] python, 6 lines
       stdout: region  order_id  total | East  13219  8995.48 | ...
 The three largest orders in each region are: ...
-tokens: 2,280 in / 509 out
+tokens: ...
 ````
 
 - `[mode] react` or `[mode] codeact`: the router's choice. Only in auto.
 - `thinking...`: the model is reasoning before its reply (CodeAct only). The
   reasoning is not shown. Dim in a terminal.
-- `[step N] tool  arguments`: a tool call (ReAct).
 - `[run] python, 6 lines`: a block starts. Below it come `stdout:`, `stderr:`
   and `exception:` (the last line of the traceback), each cut to 80 characters,
   or `(no output)`.
@@ -184,17 +183,15 @@ The model writes a fenced block whose first line is ` ```python run `,
   of memory. Files in the workspace stay.
 - **awk** gets no input unless its first line names a file, relative to the
   workspace: `# input: data.txt`.
-- **Notes to the model.** A reply cut off by the output limit runs nothing. A
-  block that is not closed, or has an unknown option, is not run. If the model
-  has been running code and ends a reply with a python, bash or awk block that is
-  not marked `run`, it gets one note, and the block is not run. An empty reply
-  gets one note too. The model's reply stops at its own `<execution>` text, so it
-  cannot invent a result; if a provider ignores that, blocks after the invented
-  result are not run.
+- **Blocks that are not run.** A block that is not closed, or has an unknown
+  option, is not run, and a cut-off reply runs nothing. The model is told why. It
+  also gets one note after an empty reply, or after a reply that ends with an
+  unmarked block just after code was run. The request stops the reply at
+  `<execution>`, so the model cannot invent a result; if a provider ignores that,
+  blocks after an invented result are not run.
 - **The container.** CodeAct has its own container, started at the first block,
-  with the same workspace mount, limits (1 GB of memory, 2 CPUs, 256 processes)
-  and `--network` and `--image` as ReAct's. ReAct's container starts at start-up.
-  In auto both exist, and they share files, not processes.
+  with the same mount, limits, `--network` and `--image` as ReAct's, which starts
+  at start-up. In auto both exist and share files, not processes.
 
 ## How the loop works
 

@@ -65,7 +65,7 @@ chat                        terminal/chat.py:50
    │  └─ choose_mode        router/choose.py:33   auto only: one model call
    │     └─ task_text       router/choose.py:45   the task, and the last question and answer
    ├─ Renderer.routed       terminal/render.py:99   prints [mode], auto only
-   ├─ agent.stream                          LangGraph runs the chosen loop: part 3 or part 6
+   ├─ agent.stream          LangGraph runs the chosen loop: part 3 or part 6
    ├─ Renderer.model_done   terminal/render.py:74   after each model_step
    ├─ Renderer.tool_result  terminal/render.py:110   after each tool_step (ReAct)
    ├─ Conversation.finish   router/conversation.py:50   copies question and answer to the other loop
@@ -78,9 +78,9 @@ no model is called.
 ## 3. The ReAct loop
 
 ```
-agent.stream                                LangGraph runs the graph from build_agent
+agent.stream                            LangGraph runs the graph from build_agent
 ├─ model_step                           agent/steps.py:38
-│  ├─ model.invoke                          the OpenRouter request
+│  ├─ model.invoke                      the OpenRouter request
 │  │  └─ TokenPrinter.on_llm_new_token  terminal/render.py:132
 │  │     └─ Renderer.token              terminal/render.py:62   prints live
 │  ├─ fill_in_missing_call_fields       agent/steps.py:46
@@ -109,9 +109,9 @@ tool_step                          agent/steps.py:82
 ├─ each valid call, in order
 │  └─ run_call                     agent/steps.py:109
 │     ├─ call_tool                 agent/steps.py:116
-│     │  ├─ tool.invoke                     one of the six tools, in part 5
-│     │  ├─ unknown tool or ToolError       -> error_result
-│     │  └─ bad arguments                   -> describe -> error_result
+│     │  ├─ tool.invoke            one of the six tools, in part 5
+│     │  ├─ unknown tool, ToolError  -> error_result
+│     │  └─ bad arguments          -> describe -> error_result
 │     │     └─ describe            agent/steps.py:130
 │     ├─ clean_text                agent/text.py:1
 │     └─ shorten                   agent/steps.py:161   at most about 20,000 characters
@@ -139,14 +139,14 @@ bash                    tools/bash/tool.py:12
 
 web_search              tools/web_search/tool.py:30
 ├─ search_web           tools/web_search/tool.py:42
-│  └─ TavilyClient.search                   the Tavily request
+│  └─ TavilyClient.search  the Tavily request
 └─ format_results       tools/web_search/tool.py:64
 ```
 
 ## 6. The CodeAct loop
 
 ```
-agent.stream                                LangGraph runs the graph from build_code_agent
+agent.stream                              LangGraph runs the graph from build_code_agent
 ├─ model_step                             agent/steps.py:38   the same step as ReAct, no tools
 ├─ after_model                            codeact/steps.py:128   blocks to run? else end
 │  └─ blocks_to_run                       codeact/steps.py:69
@@ -211,8 +211,8 @@ CodeSession.run                              sandbox/base.py:44   the interface
    ├─ Link.receive                           sandbox/docker/session.py:122
    │  └─ Link._next_line                     sandbox/docker/session.py:172
    ├─ while the reply is a search request
-   │  ├─ search(query, max_results)         the BlockSearch from part 6
-   │  └─ Link.send                          the results; the time taken is added to the deadline
+   │  ├─ search(query, max_results)          the BlockSearch from part 6
+   │  └─ Link.send                           the results; the time taken is added to the deadline
    ├─ timeout, a bad or missing reply
    │  └─ DockerCodeSession._restart          sandbox/docker/session.py:231
    │     └─ DockerCodeSession.close          sandbox/docker/session.py:226
