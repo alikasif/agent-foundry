@@ -37,6 +37,14 @@ def test_the_model_is_offered_the_tools(monkeypatch: pytest.MonkeyPatch):
     assert offered == ["echo", "shout"]
 
 
+def test_without_tools_the_model_is_not_bound_to_any(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-key")
+
+    model = openrouter_model("some/model")
+
+    assert isinstance(model, ChatOpenRouter)
+
+
 def test_filled_in_call_ids_and_names_reach_the_request():
     """The history is converted to the request body with these exact fields."""
     without_ids = AIMessage(
@@ -128,3 +136,34 @@ def test_a_stream_that_repeats_the_finish_reason_still_ends_with_one(
 
     assert reply.response_metadata["finish_reason"] == "tool_calls"
     assert [call["args"] for call in reply.tool_calls] == [{"text": "hi"}]
+
+
+def test_the_request_carries_the_stop_sequences_when_given(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-key")
+
+    model = openrouter_model("some/model", stop=["\n<execution>"])
+
+    assert isinstance(model, RunnableBinding)
+    assert model.kwargs["stop"] == ["\n<execution>"]
+
+
+def test_stop_sequences_and_tools_are_both_sent(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-key")
+
+    model = openrouter_model("some/model", [echo], stop=["END"])
+
+    assert isinstance(model, RunnableBinding)
+    assert model.kwargs["stop"] == ["END"]
+    assert [spec["function"]["name"] for spec in model.kwargs["tools"]] == ["echo"]
+
+
+def test_no_stop_sequences_are_sent_unless_given(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-key")
+
+    with_tools = openrouter_model("some/model", [echo])
+
+    assert isinstance(with_tools, RunnableBinding)
+    assert "stop" not in with_tools.kwargs
+    assert isinstance(openrouter_model("some/model"), ChatOpenRouter)

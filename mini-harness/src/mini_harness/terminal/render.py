@@ -1,15 +1,39 @@
+import re
+import sys
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage, UsageMetadata
+from langchain_core.outputs import ChatGenerationChunk, GenerationChunk
+
+from mini_harness.router.choose import Choice
+from mini_harness.sandbox.base import CodeResult
 
 STEP_INDENT = " " * len("[step 1] ")
+RUN_INDENT = " " * len("[run] ")
+THINKING = "thinking..."
+DIM = "\x1b[2m"
+RESET = "\x1b[0m"
+# Control characters (Unicode category Cc), lone surrogates, and the codes that
+# change the direction of text. A no-break space or a joiner is part of the text.
+UNSAFE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
+
+
+def replace_unsafe(text: str, keep: str = "") -> str:
+    """`text` with each unsafe character replaced, except those in `keep`."""
+    return UNSAFE.sub(lambda m: m.group() if m.group() in keep else "\ufffd", text)
 
 
 def one_line(text: str, width: int = 80) -> str:
-    """The non-empty lines of `text` joined with " | ", cut to `width`."""
+    """The non-empty lines of `text` joined with " | ", cut to `width`.
+
+    A control character, such as an escape code that would erase the line from the
+    terminal, or a text direction code, is replaced; a tab becomes a space.
+    """
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    joined = " | ".join(lines)
+    joined = replace_unsafe(" | ".join(lines).replace("\t", " "))
     return joined[:width] + "..." if len(joined) > width else joined
 
 
@@ -26,14 +50,34 @@ class Renderer:
         self._input_tokens = 0
         self._output_tokens = 0
         self._usage_reported = False
+        self._thinking_shown = False  # "thinking..." was printed for this reply
+        self._thinking_line_open = False  # ... and nothing has followed it yet
+
+    def reasoning(self, text: str) -> None:
+        """Print "thinking..." when a reply's reasoning starts, dim in a terminal.
+
+        The reasoning itself is not shown: it can run to dozens of lines.
+        """
+        if text and not self._thinking_shown:
+            self._thinking_shown = self._thinking_line_open = True
+            shown = f"{DIM}{THINKING}{RESET}" if sys.stdout.isatty() else THINKING
+            print(shown, end="", flush=True)
 
     def token(self, text: str) -> None:
         if text:
+            self._end_thinking()
             self._streamed_this_reply = True
             print(text, end="", flush=True)
 
+    def _end_thinking(self) -> None:
+        """Start a new line after "thinking...", so the reply does not follow it."""
+        if self._thinking_line_open:
+            self._thinking_line_open = False
+            print()
+
     def model_done(self, message: AIMessage) -> None:
         """Finish a reply. A model that did not stream has its text printed here."""
+        self._end_thinking()
         self._step += 1
         has_calls = bool(message.tool_calls or message.invalid_tool_calls)
         if not message.text.strip():
@@ -44,6 +88,7 @@ class Renderer:
         else:
             print(message.text)
         self._streamed_this_reply = False
+        self._thinking_shown = False
         if message.response_metadata.get("finish_reason") == "length":
             print("(reply cut off by the output limit)")
         for call in message.tool_calls:
@@ -53,10 +98,18 @@ class Renderer:
             print(
                 f"[step {self._step}] {call['name']}  (arguments were not valid JSON)"
             )
-        if message.usage_metadata:
+        self._count(message.usage_metadata)
+
+    def routed(self, choice: Choice) -> None:
+        """Name the mode the router chose, and count the tokens it used."""
+        print(f"[mode] {choice.mode}")
+        self._count(choice.usage)
+
+    def _count(self, usage: UsageMetadata | None) -> None:
+        if usage:
             self._usage_reported = True
-            self._input_tokens += message.usage_metadata["input_tokens"]
-            self._output_tokens += message.usage_metadata["output_tokens"]
+            self._input_tokens += usage["input_tokens"]
+            self._output_tokens += usage["output_tokens"]
 
     def tool_result(self, message: ToolMessage) -> None:
         prefix = "error: " if message.status == "error" else ""
@@ -70,15 +123,70 @@ class Renderer:
 
 
 class TokenPrinter(BaseCallbackHandler):
-    """Hands each token a streaming model produces to the renderer."""
+    """Hands each token a streaming model produces to the renderer.
 
-    def __init__(self, renderer: Renderer) -> None:
+    With `show_reasoning`, the renderer is told when a model streams reasoning
+    before its reply.
+    """
+
+    def __init__(self, renderer: Renderer, show_reasoning: bool = False) -> None:
         self._renderer = renderer
+        self._show_reasoning = show_reasoning
 
     def on_llm_new_token(
-        self, token: str | list[str | dict[str, Any]], **kwargs: Any
+        self,
+        token: str | list[str | dict[str, Any]],
+        *,
+        chunk: GenerationChunk | ChatGenerationChunk | None = None,
+        **kwargs: Any,
     ) -> None:
+        if self._show_reasoning and isinstance(chunk, ChatGenerationChunk):
+            kept = chunk.message.additional_kwargs
+            self._renderer.reasoning(kept.get("reasoning_content", ""))
         # Content blocks can hold text too, but only plain string tokens are
         # printed live; model_done prints the text of a reply that streamed none.
         if isinstance(token, str):
             self._renderer.token(token)
+
+
+class CodePrinter:
+    """Prints what the code step does: each block, what it showed, the answer."""
+
+    def started(self, language: str, code: str) -> None:
+        count = len(code.splitlines())
+        print(f"[run] {language}, {count} {'line' if count == 1 else 'lines'}")
+
+    def refused(self, reason: str) -> None:
+        print(f"[not run] {reason}")
+
+    def searched(self, query: str) -> None:
+        print(f"{RUN_INDENT}search: {one_line(query)}")
+
+    def finished(self, result: CodeResult) -> None:
+        parts = {
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "exception": last_line(result.exception or ""),
+        }
+        lines = [
+            f"{RUN_INDENT}{name}: {one_line(text)}"
+            for name, text in parts.items()
+            if text.strip()
+        ]
+        print("\n".join(lines) or f"{RUN_INDENT}(no output)")
+
+    def answered(self, text: str) -> None:
+        """Print the answer in full. Code wrote it, so it is made safe like the rest.
+
+        Line ends and tabs stay; a carriage return could overwrite the line.
+        """
+        print(replace_unsafe(text.replace("\r\n", "\n"), keep="\n\t"))
+
+
+def last_line(text: str) -> str:
+    """The last line of `text` with a letter or digit, so not a blank or a border.
+
+    A traceback ends with its error; an exception group ends with a border.
+    """
+    lines = [line for line in text.splitlines() if any(c.isalnum() for c in line)]
+    return lines[-1] if lines else ""

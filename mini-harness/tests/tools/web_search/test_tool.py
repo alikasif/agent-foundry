@@ -10,7 +10,7 @@ from tavily.errors import (
 from tavily.errors import TimeoutError as TavilyTimeoutError
 
 from mini_harness.tools.errors import ToolError
-from mini_harness.tools.web_search.tool import web_search_tool
+from mini_harness.tools.web_search.tool import search_web, web_search_tool
 from tests.fakes import FakeSearch
 
 
@@ -104,3 +104,24 @@ def test_invalid_key_propagates():
 
     with pytest.raises(InvalidAPIKeyError):
         web_search_tool(search).invoke({"query": "x"})
+
+
+def test_search_web_keeps_only_title_url_and_content():
+    search = FakeSearch(
+        {
+            "results": [
+                {"title": "A", "url": "https://a.test", "content": "a", "score": 0.9}
+            ],
+            "answer": None,
+        }
+    )
+
+    results = search_web(search, "cats", 3)
+
+    assert results == [{"title": "A", "url": "https://a.test", "content": "a"}]
+    assert search.searches == [("cats", 3)]
+
+
+def test_search_web_raises_a_tool_error_when_the_search_fails():
+    with pytest.raises(ToolError, match="web search failed"):
+        search_web(FakeSearch(error=BadRequestError("query too long")), "x", 5)

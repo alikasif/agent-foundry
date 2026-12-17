@@ -1,7 +1,11 @@
-import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+import sys
 
-from mini_harness.terminal.render import Renderer, one_line
+import pytest
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
+from langchain_core.outputs import ChatGenerationChunk
+
+from mini_harness.sandbox.base import CodeResult
+from mini_harness.terminal.render import CodePrinter, Renderer, TokenPrinter, one_line
 from tests.fakes import call_tools
 
 
@@ -131,6 +135,54 @@ def test_one_line_cuts_the_joined_text():
     assert one_line("abc\ndef", width=5) == "abc |..."
 
 
+def test_one_line_turns_a_tab_into_a_space():
+    assert one_line("a\tb") == "a b"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a\x1b[2K\x1b[1Ab",
+        "a\x08b",
+        "a\x1b]0;title\x07b",
+        "a\x7fb",
+        "a\x9bb",
+        "a\ud800b",
+    ],
+    ids=["erase line", "backspace", "window title", "delete", "csi", "surrogate"],
+)
+def test_one_line_replaces_characters_that_are_not_printable(text: str):
+    shown = one_line(text)
+
+    assert shown.isprintable()
+    assert shown.startswith("a")
+    assert "\ufffd" in shown
+
+
+def test_one_line_keeps_accents_and_emoji():
+    assert one_line("caf\u00e9 \U0001f600") == "caf\u00e9 \U0001f600"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "10\u00a0000",
+        "10\u202f000",
+        "a\u200bb",
+        "\U0001f469\u200d\U0001f4bb",
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+    ],
+    ids=["no-break space", "narrow no-break", "zero-width space", "emoji", "persian"],
+)
+def test_one_line_keeps_invisible_characters_that_are_part_of_the_text(text: str):
+    assert one_line(text) == text
+
+
+@pytest.mark.parametrize("code", ["\u202e", "\u2066", "\u200f", "\u061c"])
+def test_one_line_replaces_text_direction_codes(code: str):
+    assert one_line(f"a{code}b") == "a\ufffdb"
+
+
 def test_one_line_of_blank_text_is_empty():
     assert one_line(" \n\n") == ""
 
@@ -158,3 +210,268 @@ def test_a_reply_that_finished_has_no_cut_off_notice(
     )
 
     assert "cut off" not in capsys.readouterr().out
+
+
+# --- CodePrinter ---
+
+
+def test_a_started_block_says_its_language_and_its_size(
+    capsys: pytest.CaptureFixture[str],
+):
+    CodePrinter().started("python", "a = 1\nb = 2\nprint(a + b)\n")
+
+    assert capsys.readouterr().out == "[run] python, 3 lines\n"
+
+
+def test_a_block_of_one_line_is_not_plural(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().started("python", "print(1)")
+
+    assert capsys.readouterr().out == "[run] python, 1 line\n"
+
+
+def test_a_finished_block_shows_each_part_that_has_text_on_its_own_line(
+    capsys: pytest.CaptureFixture[str],
+):
+    result = CodeResult("a\nb\n", "warn\n", None, None)
+
+    CodePrinter().finished(result)
+
+    assert capsys.readouterr().out == "      stdout: a | b\n      stderr: warn\n"
+
+
+def test_an_exception_shows_the_last_line_of_the_traceback(
+    capsys: pytest.CaptureFixture[str],
+):
+    traceback = (
+        "Traceback (most recent call last):\n"
+        '  File "<code>", line 1, in <module>\n'
+        "ZeroDivisionError: division by zero\n\n"
+    )
+
+    CodePrinter().finished(CodeResult("", "", traceback, None))
+
+    assert capsys.readouterr().out == (
+        "      exception: ZeroDivisionError: division by zero\n"
+    )
+
+
+def test_an_exception_group_shows_a_line_with_text_not_its_border(
+    capsys: pytest.CaptureFixture[str],
+):
+    traceback = (
+        "  | ExceptionGroup: errors (1 sub-exception)\n"
+        "  +-+---------------- 1 ----------------\n"
+        "    | ValueError: boom\n"
+        "    +------------------------------------\n"
+    )
+
+    CodePrinter().finished(CodeResult("", "", traceback, None))
+
+    assert capsys.readouterr().out == "      exception: | ValueError: boom\n"
+
+
+def test_a_finished_block_with_no_text_says_so(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().finished(CodeResult(" \n", "", None, None))
+
+    assert capsys.readouterr().out == "      (no output)\n"
+
+
+def test_long_output_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().finished(CodeResult("x" * 500, "", None, None))
+
+    [line] = capsys.readouterr().out.splitlines()
+    assert len(line) < 100
+
+
+def test_a_block_that_was_not_run_has_its_own_heading(
+    capsys: pytest.CaptureFixture[str],
+):
+    CodePrinter().refused("unknown option 'timeout=5', so the block was not run")
+
+    assert capsys.readouterr().out == (
+        "[not run] unknown option 'timeout=5', so the block was not run\n"
+    )
+
+
+def test_a_search_shows_its_query_indented_like_the_results(
+    capsys: pytest.CaptureFixture[str],
+):
+    CodePrinter().searched("python release date")
+
+    assert capsys.readouterr().out == "      search: python release date\n"
+
+
+def test_a_query_cannot_erase_its_own_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().searched("a\x1b[2K\x1b[1Ab")
+
+    assert "\x1b" not in capsys.readouterr().out
+
+
+def test_output_cannot_erase_its_own_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().finished(CodeResult("a\x1b[2Kb", "", None, None))
+
+    assert "\x1b" not in capsys.readouterr().out
+
+
+def test_a_long_query_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().searched("first\nsecond " + "x" * 500)
+
+    [line] = capsys.readouterr().out.splitlines()
+    assert line.startswith("      search: first | second ")
+    assert len(line) < 120
+
+
+def test_the_answer_is_printed_in_full(capsys: pytest.CaptureFixture[str]):
+    answer = "first\n" + "x" * 30_000 + "\nlast"
+
+    CodePrinter().answered(answer)
+
+    assert capsys.readouterr().out == answer + "\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("a\x1b]52;c;Zm9v\x07b", "a\ufffd]52;c;Zm9v\ufffdb"),
+        ("a\x1b[1A\x1b[2Kb", "a\ufffd[1A\ufffd[2Kb"),
+        ("a\rb", "a\ufffdb"),
+        ("a\x08b", "a\ufffdb"),
+        ("a\u202eb", "a\ufffdb"),
+    ],
+    ids=["clipboard", "erase line", "carriage return", "backspace", "direction"],
+)
+def test_the_answer_cannot_carry_terminal_commands(
+    text: str, shown: str, capsys: pytest.CaptureFixture[str]
+):
+    CodePrinter().answered(text)
+
+    assert capsys.readouterr().out == shown + "\n"
+
+
+def test_the_answer_keeps_its_line_ends_and_tabs(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().answered("a\tb\r\nc\nd")
+
+    assert capsys.readouterr().out == "a\tb\nc\nd\n"
+
+
+# --- reasoning ---
+
+DIM = "\x1b[2m"
+RESET = "\x1b[0m"
+
+
+def stream_chunk(text: str = "", reasoning: str = "") -> ChatGenerationChunk:
+    kwargs = {"reasoning_content": reasoning} if reasoning else {}
+    return ChatGenerationChunk(
+        message=AIMessageChunk(content=text, additional_kwargs=kwargs)
+    )
+
+
+def on_token(printer: TokenPrinter, chunk: ChatGenerationChunk) -> None:
+    printer.on_llm_new_token(chunk.text, chunk=chunk)
+
+
+def test_reasoning_is_shown_as_one_thinking_line_and_a_new_line_starts_the_reply(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="Let me "))
+    on_token(printer, stream_chunk(reasoning="think."))
+    on_token(printer, stream_chunk(text="The answer"))
+    renderer.model_done(AIMessage("The answer"))
+
+    assert capsys.readouterr().out == "thinking...\nThe answer\n"
+
+
+def test_the_reasoning_text_is_never_printed(capsys: pytest.CaptureFixture[str]):
+    printer = TokenPrinter(Renderer(), show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="secret plans"))
+
+    assert "secret" not in capsys.readouterr().out
+
+
+def test_thinking_is_dim_in_a_terminal(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    printer = TokenPrinter(Renderer(), show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+
+    assert capsys.readouterr().out == f"{DIM}thinking...{RESET}"
+
+
+def test_thinking_is_plain_when_output_is_piped(capsys: pytest.CaptureFixture[str]):
+    printer = TokenPrinter(Renderer(), show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+
+    assert capsys.readouterr().out == "thinking..."
+
+
+def test_reasoning_is_not_shown_unless_asked_for(capsys: pytest.CaptureFixture[str]):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+    on_token(printer, stream_chunk(text="answer"))
+    renderer.model_done(AIMessage("answer"))
+
+    assert capsys.readouterr().out == "answer\n"
+
+
+def test_a_reply_that_streamed_only_reasoning_still_says_it_had_no_text(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+    renderer.model_done(AIMessage(""))
+
+    assert capsys.readouterr().out == "thinking...\n(no reply)\n"
+
+
+def test_text_that_was_not_streamed_is_printed_after_the_thinking_line(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="hmm"))
+    renderer.model_done(AIMessage("the answer"))
+
+    assert capsys.readouterr().out == "thinking...\nthe answer\n"
+
+
+def test_each_reply_has_its_own_thinking_line(capsys: pytest.CaptureFixture[str]):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="one"))
+    on_token(printer, stream_chunk(text="A"))
+    renderer.model_done(AIMessage("A"))
+    on_token(printer, stream_chunk(reasoning="two"))
+    on_token(printer, stream_chunk(text="B"))
+    renderer.model_done(AIMessage("B"))
+
+    assert capsys.readouterr().out == "thinking...\nA\nthinking...\nB\n"
+
+
+def test_reasoning_that_arrives_after_text_does_not_print_thinking_again(
+    capsys: pytest.CaptureFixture[str],
+):
+    renderer = Renderer()
+    printer = TokenPrinter(renderer, show_reasoning=True)
+
+    on_token(printer, stream_chunk(reasoning="one"))
+    on_token(printer, stream_chunk(text="Hello"))
+    on_token(printer, stream_chunk(reasoning="two"))
+    on_token(printer, stream_chunk(text=" world"))
+    on_token(printer, stream_chunk(reasoning="three"))
+    renderer.model_done(AIMessage("Hello world"))
+
+    assert capsys.readouterr().out == "thinking...\nHello world\n"

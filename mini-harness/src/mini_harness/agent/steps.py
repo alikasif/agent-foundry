@@ -83,21 +83,27 @@ def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdat
     """Answer every tool call in the last reply: valid ones in order, then malformed."""
     reply = state["messages"][-1]
     assert isinstance(reply, AIMessage)  # after_model only routes here after a reply
-    finish_reason = reply.response_metadata.get("finish_reason")
-    if finish_reason not in RUNNABLE:
+    if reason := unfinished(reply):
         # LangChain closes the unfinished JSON of a call that was cut off, so it
         # looks valid. A reply that ended any other way may be unfinished too.
         calls = [*reply.tool_calls, *reply.invalid_tool_calls]
-        text = CUT_OFF
-        if finish_reason != "length":
-            text = ENDED_EARLY.format(reason=finish_reason)
-        return {"messages": [error_result(call, text) for call in calls]}
+        return {"messages": [error_result(call, reason) for call in calls]}
     results = [run_call(call, tools) for call in reply.tool_calls]
     results += [
         error_result(call, "arguments were not valid JSON")
         for call in reply.invalid_tool_calls
     ]
     return {"messages": list(results)}
+
+
+def unfinished(reply: AIMessage) -> str | None:
+    """Why nothing in this reply may be run, or None when the reply is complete."""
+    finish_reason = reply.response_metadata.get("finish_reason")
+    if finish_reason in RUNNABLE:
+        return None
+    if finish_reason == "length":
+        return CUT_OFF
+    return ENDED_EARLY.format(reason=finish_reason)
 
 
 def run_call(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage:

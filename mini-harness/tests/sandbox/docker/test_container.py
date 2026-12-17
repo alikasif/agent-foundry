@@ -9,6 +9,8 @@ from mini_harness.sandbox.docker.container import (
     DockerSandbox,
     SandboxStartError,
     docker_sandbox,
+    find_docker,
+    running_container,
 )
 from tests.junctions import make_junction
 
@@ -203,6 +205,30 @@ def test_container_is_removed_after_error(tmp_path: Path):
         raise KeyboardInterrupt
 
     assert not container_exists(names[0])
+
+
+def test_a_container_is_removed_even_when_ctrl_c_stops_the_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Ctrl+C reaches the docker program too, so the first removal is cut short."""
+    real_run = subprocess.run
+    cut_short: list[str] = []
+
+    def run(command: list[str], **kwargs):
+        if command[1:3] == ["rm", "-f"] and not cut_short:
+            cut_short.append(command[3])
+            raise KeyboardInterrupt
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with (
+        pytest.raises(KeyboardInterrupt),
+        running_container(find_docker(), tmp_path, IMAGE, network=False),
+    ):
+        pass
+
+    assert cut_short
+    assert not container_exists(cut_short[0])
 
 
 def test_bad_image_reports_docker_message(tmp_path: Path):

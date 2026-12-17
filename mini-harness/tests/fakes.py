@@ -1,13 +1,13 @@
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 
-from mini_harness.sandbox.base import CommandResult
+from mini_harness.sandbox.base import CodeResult, CommandResult, Search, SearchReply
 
 
 class ScriptedModel:
@@ -36,6 +36,54 @@ class FakeSandbox:
     def run(self, command: str, timeout: int) -> CommandResult:
         self.commands.append((command, timeout))
         return self.result
+
+
+class FakeCodeSession:
+    """A code session that returns the given results in order.
+
+    Records the (language, code) and the time limit of each run. Before it returns
+    a result, it makes the given (query, max_results) searches, as code would, and
+    records the replies.
+    """
+
+    def __init__(
+        self,
+        results: list[CodeResult],
+        searches: Sequence[tuple[str, int]] = (),
+    ) -> None:
+        self._results = list(results)
+        self._searches = list(searches)
+        self.runs: list[tuple[str, str]] = []
+        self.timeouts: list[int] = []
+        self.replies: list[SearchReply] = []
+
+    def run(self, language: str, code: str, timeout: int, search: Search) -> CodeResult:
+        self.runs.append((language, code))
+        self.timeouts.append(timeout)
+        self.replies.extend(search(query, count) for query, count in self._searches)
+        return self._results.pop(0)
+
+
+class FakeProgress:
+    """A code progress that records what it was told, as (event, details...)."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[Any, ...]] = []
+
+    def started(self, language: str, code: str) -> None:
+        self.events.append(("started", language, code))
+
+    def finished(self, result: CodeResult) -> None:
+        self.events.append(("finished", result))
+
+    def refused(self, reason: str) -> None:
+        self.events.append(("refused", reason))
+
+    def searched(self, query: str) -> None:
+        self.events.append(("searched", query))
+
+    def answered(self, text: str) -> None:
+        self.events.append(("answered", text))
 
 
 class FakeSearch:
@@ -80,9 +128,41 @@ class StreamingModel(GenericFakeChatModel):
             yield chunk
 
 
+class ReasoningModel(StreamingModel):
+    """A streaming model that thinks aloud before it answers, as some real ones do.
+
+    It streams `reasoning` in the chunks' `reasoning_content`, then `answer`, for
+    every reply. Build it with `streaming=True`, as for StreamingModel.
+    """
+
+    reasoning: str = ""
+    answer: str = ""
+
+    def _stream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> Iterator[ChatGenerationChunk]:
+        thinking = AIMessageChunk(
+            content="", additional_kwargs={"reasoning_content": self.reasoning}
+        )
+        for message in (thinking, AIMessageChunk(content=self.answer)):
+            chunk = ChatGenerationChunk(message=message)
+            if run_manager:
+                run_manager.on_llm_new_token(chunk.text, chunk=chunk)
+            yield chunk
+
+
 def finished_with(reason: str) -> dict[str, Any]:
     """The response metadata of a reply that the provider ended for this reason."""
     return {"finish_reason": reason}
+
+
+def ends_normally(text: str) -> AIMessage:
+    """A model reply with this text that the provider ended in the normal way."""
+    return AIMessage(text, response_metadata=finished_with("stop"))
 
 
 def call_tools(*calls: tuple[str, dict[str, Any]]) -> AIMessage:
