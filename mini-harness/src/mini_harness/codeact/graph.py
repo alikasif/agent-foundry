@@ -24,10 +24,17 @@ def build_code_agent(
     graph = StateGraph(MessagesState)  # pyrefly: ignore[bad-specialization]
     graph.add_node("model", partial(model_step, model=model, prompt=prompt))
     graph.add_node(
-        "code", partial(code_step, session=session, client=client, progress=progress)
+        "code",
+        partial(
+            code_step,
+            session=session,
+            client=client,
+            progress=progress,
+            max_steps=max_steps,
+        ),
     )
     graph.add_edge(START, "model")
-    graph.add_conditional_edges("model", after_model)
+    graph.add_conditional_edges("model", partial(after_model, max_steps=max_steps))
     graph.add_conditional_edges("code", partial(after_code, max_steps=max_steps))
     agent = graph.compile(checkpointer=InMemorySaver())
     # Each step is two graph supersteps; the extra 5 is slack, as the step limit,

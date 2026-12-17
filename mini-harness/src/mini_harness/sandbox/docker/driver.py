@@ -91,9 +91,10 @@ class HostLink:
         """Ask the host to search, and wait for its reply.
 
         The exchange runs in a thread of its own, which is waited for. A signal
-        handler that raises, such as one for signal.alarm, only interrupts the wait.
-        The exchange still ends, and keeps the lock until then, so the reply cannot
-        be taken for the reply to the next search.
+        handler that raises, such as one for signal.alarm, interrupts the wait, but
+        leaving the `with` still waits for the exchange. So the code gets control
+        back only when the reply has come. The exchange keeps the lock until then,
+        so the reply cannot be taken for the reply to the next search.
         """
         with ThreadPoolExecutor(max_workers=1) as exchange:
             reply = exchange.submit(self._exchange, query, max_results).result()

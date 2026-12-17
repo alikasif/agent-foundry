@@ -35,6 +35,7 @@ def code_step(
     session: CodeSession,
     client: SearchClient,
     progress: Progress,
+    max_steps: int,
 ) -> StateUpdate:
     """Run the blocks in the last reply in order, and show the model the results.
 
@@ -47,7 +48,7 @@ def code_step(
         progress.refused(reason)
         return {"messages": [observation([CodeResult("", "", reason, None)])]}
     results: list[CodeResult] = []
-    for block in blocks_to_run(state):
+    for block in blocks_to_run(state, max_steps):
         results.append(run_block(block, session, client, progress))
         if results[-1].final is not None:
             answer = clean_text(answer_text(results[-1]))
@@ -56,19 +57,21 @@ def code_step(
     return {"messages": [observation(results)]}
 
 
-def blocks_to_run(state: MessagesState) -> list[Block]:
+def blocks_to_run(state: MessagesState, max_steps: int) -> list[Block]:
     """The blocks of the last reply that the code step handles.
 
     A reply with none of its own, that ends with an unmarked block just after code
     was run, gets that block back as a refused one, so the model is told once. If
-    the model was already told, or ran nothing yet, the block is an example.
+    the model was already told, ran nothing yet, or has no step left to send the
+    block again, the block is an example, or the answer.
     """
     *earlier, reply = state["messages"]
     assert isinstance(reply, AIMessage)
     if blocks := find_blocks(reply.text):
         return blocks
     just_after_code = bool(earlier) and is_observation(earlier[-1])
-    if just_after_code and earlier[-1].text != NOT_MARKED_NOTE.text:
+    told_already = just_after_code and earlier[-1].text == NOT_MARKED_NOTE.text
+    if just_after_code and not told_already and not out_of_steps(state, max_steps):
         ending = unmarked_ending(reply.text)
         return [ending] if ending else []
     return []
@@ -99,10 +102,10 @@ def answer_text(result: CodeResult) -> str:
     return stdout + ("" if stdout.endswith("\n") else "\n") + final
 
 
-def after_model(state: MessagesState) -> Literal["code", "__end__"]:
+def after_model(state: MessagesState, max_steps: int) -> Literal["code", "__end__"]:
     """Go to the code step if the reply has blocks for it, otherwise end the turn."""
     reply = state["messages"][-1]
-    if isinstance(reply, AIMessage) and blocks_to_run(state):
+    if isinstance(reply, AIMessage) and blocks_to_run(state, max_steps):
         return "code"
     return "__end__"
 
@@ -111,10 +114,18 @@ def after_code(state: MessagesState, max_steps: int) -> Literal["model", "__end_
     """Go back to the model, unless there is an answer or all the steps are used."""
     if isinstance(state["messages"][-1], AIMessage):
         return "__end__"  # a block called FINAL
+    return "__end__" if out_of_steps(state, max_steps) else "model"
+
+
+def out_of_steps(state: MessagesState, max_steps: int) -> bool:
+    """Whether the replies since the last message the user typed use all the steps.
+
+    Observations are user messages too, so they are skipped.
+    """
     steps = 0
     for message in reversed(state["messages"]):
         if isinstance(message, HumanMessage) and not is_observation(message):
             break
         if isinstance(message, AIMessage):
             steps += 1
-    return "__end__" if steps >= max_steps else "model"
+    return steps >= max_steps

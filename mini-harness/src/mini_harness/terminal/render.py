@@ -1,3 +1,4 @@
+import re
 import sys
 from typing import Any
 
@@ -12,17 +13,22 @@ RUN_INDENT = " " * len("[run] ")
 THINKING = "thinking..."
 DIM = "\x1b[2m"
 RESET = "\x1b[0m"
+# Control characters (Unicode category Cc), lone surrogates, and the codes that
+# change the direction of text. A no-break space or a joiner is part of the text.
+UNSAFE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
 
 
 def one_line(text: str, width: int = 80) -> str:
     """The non-empty lines of `text` joined with " | ", cut to `width`.
 
-    A character that is not printable, such as an escape code that would erase the
-    line from the terminal, is replaced; a tab becomes a space.
+    A control character, such as an escape code that would erase the line from the
+    terminal, or a text direction code, is replaced; a tab becomes a space.
     """
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     joined = " | ".join(lines).replace("\t", " ")
-    joined = "".join(char if char.isprintable() else "\ufffd" for char in joined)
+    joined = UNSAFE.sub("\ufffd", joined)
     return joined[:width] + "..." if len(joined) > width else joined
 
 

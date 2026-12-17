@@ -524,6 +524,24 @@ def test_a_second_unmarked_ending_in_a_row_ends_the_turn():
     assert state["messages"][-1].content == "Again.\n```bash\nls\n```"
 
 
+def test_an_unmarked_ending_on_the_last_allowed_step_is_the_answer():
+    model = ScriptedModel([run_block("pass"), unmarked("The command is:")])
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model,
+        FakeCodeSession([NOTHING]),
+        FakeSearch(),
+        progress,
+        "be brief",
+        max_steps=2,
+    )
+
+    state = ask(agent, "go")
+
+    assert [event for event in progress.events if event[0] == "refused"] == []
+    assert state["messages"][-1].content == "The command is:\n```bash\nls\n```"
+
+
 def test_the_model_can_send_the_block_again_marked_run_after_the_note():
     again = ends_normally("Again.\n```bash run\nls\n```")
     model = ScriptedModel([run_block("pass"), unmarked(), again, ends_normally("ok")])

@@ -96,7 +96,7 @@ class Link:
         self._reader.daemon = True
         self._reader.start()
 
-    def send(self, message: Mapping[str, object], deadline: float = math.inf) -> None:
+    def send(self, message: Mapping[str, object], deadline: float) -> None:
         """Send a block, or the reply to a search, to the driver.
 
         A driver that does not read leaves the write blocked once the pipe is
@@ -108,8 +108,7 @@ class Link:
         timer = threading.Timer(
             max(deadline - time.monotonic(), 0), self._kill, args=(timed_out,)
         )
-        if deadline != math.inf:
-            timer.start()
+        timer.start()
         try:
             self._stdin.write(line)
             self._stdin.flush()

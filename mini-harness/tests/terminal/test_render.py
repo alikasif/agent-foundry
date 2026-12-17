@@ -163,6 +163,26 @@ def test_one_line_keeps_accents_and_emoji():
     assert one_line("caf\u00e9 \U0001f600") == "caf\u00e9 \U0001f600"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "10\u00a0000",
+        "10\u202f000",
+        "a\u200bb",
+        "\U0001f469\u200d\U0001f4bb",
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+    ],
+    ids=["no-break space", "narrow no-break", "zero-width space", "emoji", "persian"],
+)
+def test_one_line_keeps_invisible_characters_that_are_part_of_the_text(text: str):
+    assert one_line(text) == text
+
+
+@pytest.mark.parametrize("code", ["\u202e", "\u2066", "\u200f", "\u061c"])
+def test_one_line_replaces_text_direction_codes(code: str):
+    assert one_line(f"a{code}b") == "a\ufffdb"
+
+
 def test_one_line_of_blank_text_is_empty():
     assert one_line(" \n\n") == ""
 

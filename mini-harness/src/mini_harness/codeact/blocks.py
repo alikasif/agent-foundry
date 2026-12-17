@@ -34,6 +34,21 @@ class Fence:
     info: str  # what follows them, such as "python run"
 
 
+@dataclass(frozen=True)
+class Fenced:
+    """A fence with the lines inside it."""
+
+    fence: Fence
+    body: list[str]
+    closed: bool
+    end: int  # the index of the line after the closing fence
+
+    @property
+    def code(self) -> str:
+        """The lines inside the fence, with the fence's indent removed."""
+        return "\n".join(remove_indent(line, self.fence.indent) for line in self.body)
+
+
 def find_blocks(reply: str) -> list[Block]:
     """The blocks in a reply whose fence is marked `run`, in order.
 
@@ -41,22 +56,8 @@ def find_blocks(reply: str) -> list[Block]:
     it looks. A block with a problem is returned too, so the model can be told.
     Reading stops at a line that starts a result, which the model has invented.
     """
-    blocks = []
-    # Not splitlines(): it also splits on characters that can be part of the code.
-    lines = iter(re.split(r"\r?\n", reply))
-    for line in lines:
-        if line.lstrip().startswith(EXECUTION_OPEN):
-            break
-        fence = opening_fence(line)
-        if fence is None:
-            continue
-        # The loop in read_body takes lines from the same iterator, so the outer
-        # loop carries on after the closing fence.
-        body, closed = read_body(lines, fence)
-        block = block_from(fence, body, closed)
-        if block is not None:
-            blocks.append(block)
-    return blocks
+    blocks = [block_from(found) for found in fenced_blocks(split_lines(reply))]
+    return [block for block in blocks if block is not None]
 
 
 def unmarked_ending(reply: str) -> Block | None:
@@ -66,22 +67,35 @@ def unmarked_ending(reply: str) -> Block | None:
     A model that forgot the marker ends its reply like this, as if it had run the
     code. An unmarked block further up, or in another language, is an example.
     """
-    lines = re.split(r"\r?\n", reply.rstrip())
+    lines = split_lines(reply.rstrip())
+    found = list(fenced_blocks(lines))
+    if not found:
+        return None
+    last = found[-1]
+    if last.closed and last.end == len(lines) and unmarked(last.fence):
+        return Block(last.fence.info.split()[0], last.code, problem=NOT_MARKED)
+    return None
+
+
+def split_lines(text: str) -> list[str]:
+    # Not splitlines(): it also splits on characters that can be part of the code.
+    return re.split(r"\r?\n", text)
+
+
+def fenced_blocks(lines: list[str]) -> Iterator[Fenced]:
+    """Each fence in the lines, with its body. Reading stops at an invented result."""
     position = 0
     while position < len(lines):
         line = lines[position]
         position += 1
         if line.lstrip().startswith(EXECUTION_OPEN):
-            return None
+            return
         fence = opening_fence(line)
         if fence is None:
             continue
-        body, closed = read_body(iter(lines[position:]), fence)
+        body, closed = read_body(lines[position:], fence)
         position += len(body) + closed
-        if closed and position == len(lines) and unmarked(fence):
-            code = "\n".join(remove_indent(line, fence.indent) for line in body)
-            return Block(fence.info.split()[0], code, problem=NOT_MARKED)
-    return None
+        yield Fenced(fence, body, closed, position)
 
 
 def unmarked(fence: Fence) -> bool:
@@ -100,7 +114,7 @@ def opening_fence(line: str) -> Fence | None:
     return Fence(len(indent), marker, info.strip())
 
 
-def read_body(lines: Iterator[str], fence: Fence) -> tuple[list[str], bool]:
+def read_body(lines: list[str], fence: Fence) -> tuple[list[str], bool]:
     """Take lines up to the closing fence. Also say whether there was one."""
     body = []
     for line in lines:
@@ -125,17 +139,16 @@ def closes(line: str, fence: Fence) -> bool:
     )
 
 
-def block_from(fence: Fence, body: list[str], closed: bool) -> Block | None:
+def block_from(found: Fenced) -> Block | None:
     """The block to run, or None when the fence is not marked `run`."""
-    words = fence.info.split()
+    words = found.fence.info.split()
     if len(words) < 2 or words[1] != RUN_WORD:
         return None
     language, options = words[0], words[2:]
-    code = "\n".join(remove_indent(line, fence.indent) for line in body)
     timeout, problem = read_options(options)
-    if problem is None and not closed:
+    if problem is None and not found.closed:
         problem = "the block was not closed, so it was not run"
-    return Block(language, code, timeout, problem)
+    return Block(language, found.code, timeout, problem)
 
 
 def read_options(options: list[str]) -> tuple[int, str | None]:
