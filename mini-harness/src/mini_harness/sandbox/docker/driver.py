@@ -204,11 +204,16 @@ def run_program(command: list[str], timeout: int) -> Outcome:
 def kill_session(session_id: int) -> None:
     """Kill every process of the session, the leader included.
 
-    A process group would not do: `timeout` and `set -m` start groups of their
-    own, and they stay in the session. A program that calls setsid leaves it, and
-    can outlive the block. Linux only, as this file runs in the container, so
-    pyrefly, which checks it as the host's system, is told to let these through.
+    The leader's process group goes first, in one stroke, as a program that keeps
+    forking could outrun the scan. The scan finds the rest: `timeout` and `set -m`
+    start groups of their own, which stay in the session. A program that calls
+    setsid leaves it, and can outlive the block.
+
+    Linux only, as this file runs in the container, so pyrefly, which checks it
+    as the host's system, is told to let these through.
     """
+    with suppress(OSError):  # the group has ended
+        os.killpg(session_id, signal.SIGKILL)  # pyrefly: ignore[missing-attribute]
     for pid in filter(str.isdigit, os.listdir("/proc")):
         with suppress(OSError):  # the process has ended
             if os.getsid(int(pid)) == session_id:  # pyrefly: ignore[missing-attribute]
