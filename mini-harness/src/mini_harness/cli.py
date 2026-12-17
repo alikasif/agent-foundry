@@ -88,8 +88,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--mode",
         choices=list(MODES),
         default="react",
-        help="react: the model calls tools; codeact: the model writes Python code "
-        "that runs in the container (default: %(default)s)",
+        help="react: the model calls tools; codeact: the model writes Python, bash "
+        "or awk code that runs in the container (default: %(default)s)",
     )
     parser.add_argument("task", nargs="?", help="run this one task, then exit")
     args = parser.parse_args(argv)
@@ -145,7 +145,7 @@ def run_react(args: argparse.Namespace, workspace: Workspace) -> None:
 
 
 def run_codeact(args: argparse.Namespace, workspace: Workspace) -> None:
-    """The CodeAct loop: the model writes Python that runs in a container."""
+    """The CodeAct loop: the model writes code that runs in a container."""
     with docker_code_session(workspace.root, args.image, args.network) as session:
         agent = build_code_agent(
             openrouter_model(args.model, stop=[STOP_SEQUENCE]),

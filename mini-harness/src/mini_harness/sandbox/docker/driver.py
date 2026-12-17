@@ -131,7 +131,10 @@ def run_code(language: str, code: str, timeout: int) -> Outcome:
             exception=f"unknown language {language!r}; the available ones are: "
             f"{available}"
         )
-    return runner(code, timeout)
+    try:
+        return runner(code, timeout)
+    except OSError as error:  # bash or awk: no room for the script, or no program
+        return Outcome(exception=f"the code could not be run: {error}")
 
 
 def run_python(code: str, timeout: int) -> Outcome:
@@ -182,25 +185,34 @@ def run_program(command: list[str], timeout: int) -> Outcome:
     """Run a program for up to `timeout` seconds, and stop what it left running.
 
     Its output already goes to the files, so only the program itself is waited for.
-    It is the leader of its own process group, so everything it started, such as
-    background jobs, is stopped with it, also when it ended on its own.
+    It leads a session of its own, so everything it started, such as background
+    jobs, is stopped with it, also when it ended on its own.
     """
-    try:
-        program = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, start_new_session=True
-        )
-    except FileNotFoundError:
-        return Outcome(exception=f"{command[0]} is not installed in this image")
+    program = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, start_new_session=True, cwd=WORKSPACE
+    )
     try:
         exit_code = program.wait(timeout)
         outcome = Outcome(exception=f"exit code {exit_code}" if exit_code else None)
     except subprocess.TimeoutExpired:
         outcome = Outcome(exception=f"timed out after {timeout}s")
-    with suppress(ProcessLookupError):  # nothing was left running
-        # This file runs in a Linux container; pyrefly checks it as the host's OS.
-        os.killpg(program.pid, signal.SIGKILL)  # pyrefly: ignore[missing-attribute]
+    kill_session(program.pid)
     program.wait()  # reap the program, if it had to be killed
     return outcome
+
+
+def kill_session(session_id: int) -> None:
+    """Kill every process of the session, the leader included.
+
+    A process group would not do: `timeout` and `set -m` start groups of their
+    own, and they stay in the session. A program that calls setsid leaves it, and
+    can outlive the block. Linux only, as this file runs in the container, so
+    pyrefly, which checks it as the host's system, is told to let these through.
+    """
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        with suppress(OSError):  # the process has ended
+            if os.getsid(int(pid)) == session_id:  # pyrefly: ignore[missing-attribute]
+                os.kill(int(pid), signal.SIGKILL)  # pyrefly: ignore[missing-attribute]
 
 
 RUNNERS: dict[str, Callable[[str, int], Outcome]] = {

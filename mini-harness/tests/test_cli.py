@@ -794,3 +794,14 @@ def test_react_mode_sends_no_stop_sequence(
     cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
 
     assert stops == []
+
+
+def test_the_mode_help_says_codeact_writes_python_bash_and_awk(
+    capsys: pytest.CaptureFixture[str],
+):
+    with pytest.raises(SystemExit):
+        cli.parse_args(["--help"])
+
+    help_text = capsys.readouterr().out
+    assert "bash" in help_text
+    assert "awk" in help_text

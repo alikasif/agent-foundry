@@ -147,6 +147,12 @@ def test_noisy_output_before_ready_is_a_start_error_and_not_a_hang():
         link.wait_until_ready()
 
 
+def test_a_first_line_over_ten_megabytes_is_a_start_error():
+    script = f"print('x' * {TEN_MB + 10})"
+    with fake_driver(script) as link, pytest.raises(SandboxStartError, match="10 MB"):
+        link.wait_until_ready()
+
+
 def test_a_driver_that_ends_before_it_is_ready_is_a_start_error():
     with (
         fake_driver("pass") as link,
@@ -1016,3 +1022,55 @@ def test_twenty_megabytes_from_bash_are_capped_and_the_session_still_works(
     assert "characters cut" in result.stdout
     assert session.run("bash", "echo next", TIMEOUT).stdout == "next\n"
     assert session.run("python", "print('next')", TIMEOUT).stdout == "next\n"
+
+
+@pytest.mark.docker
+def test_programs_run_through_timeout_are_stopped_when_a_bash_block_ends(
+    session: DockerCodeSession,
+):
+    session.run("bash", "timeout 300 sleep 299 &\necho started", TIMEOUT)
+
+    assert "sleep 299" not in session.run("python", LIST_PROCESSES, TIMEOUT).stdout
+
+
+@pytest.mark.docker
+def test_programs_that_made_their_own_process_group_are_stopped_at_the_limit(
+    session: DockerCodeSession,
+):
+    loop = "timeout 300 bash -c 'while :; do echo leak; sleep 0.3; done'"
+
+    result = session.run("bash", loop, 2)
+
+    assert result.exception == "timed out after 2s"
+    assert "leak; sleep" not in session.run("python", LIST_PROCESSES, TIMEOUT).stdout
+    assert session.run("bash", "sleep 1; echo mine", TIMEOUT).stdout == "mine\n"
+
+
+@pytest.mark.docker
+def test_a_block_that_cannot_be_written_is_its_own_error_and_the_session_goes_on(
+    session: DockerCodeSession,
+):
+    session.run("python", "x = 5", TIMEOUT)
+    session.run(
+        "python", "open('/output/big', 'wb').write(bytes(11 * 1024 * 1024))", TIMEOUT
+    )
+
+    failed = session.run("bash", "echo hi", TIMEOUT)
+
+    assert failed.exception is not None
+    assert "No space left" in failed.exception
+    session.run("python", "import os\nos.remove('/output/big')", TIMEOUT)
+    assert session.run("bash", "echo hi", TIMEOUT).stdout == "hi\n"
+    assert session.run("python", "print(x)", TIMEOUT).stdout == "5\n"
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize(
+    ("language", "code"), [("bash", "pwd"), ("awk", 'BEGIN { system("pwd") }')]
+)
+def test_bash_and_awk_start_in_the_workspace_wherever_python_has_moved(
+    language: str, code: str, session: DockerCodeSession
+):
+    session.run("python", "import os\nos.chdir('/tmp')", TIMEOUT)
+
+    assert session.run(language, code, TIMEOUT).stdout == "/workspace\n"

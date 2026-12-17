@@ -115,6 +115,8 @@ class Link:
         except BadLine as bad:
             # Docker's own errors, such as a missing python3, are plain text.
             raise SandboxStartError(bad.text) from bad
+        except SessionEnded as ended:  # a first line over 10 MB
+            raise SandboxStartError(str(ended)) from ended
         if not isinstance(first, Ready):
             raise SandboxStartError("the code driver did not start")
 

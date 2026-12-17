@@ -98,7 +98,17 @@ def running_container(
         start_container(docker, name, workspace, image, network)
         yield name
     finally:
-        subprocess.run([docker, "rm", "-f", name], capture_output=True, check=False)
+        try:
+            remove_container(docker, name)
+        except KeyboardInterrupt:
+            # Ctrl+C reaches the docker program too, and stops the removal.
+            remove_container(docker, name)
+            raise
+
+
+def remove_container(docker: str, name: str) -> None:
+    """Remove a container, running or not."""
+    subprocess.run([docker, "rm", "-f", name], capture_output=True, check=False)
 
 
 @contextmanager
