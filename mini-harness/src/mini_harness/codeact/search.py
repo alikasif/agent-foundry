@@ -6,6 +6,7 @@ from mini_harness.tools.errors import ToolError
 from mini_harness.tools.web_search.tool import MAX_RESULTS, SearchClient, search_web
 
 SEARCH_LIMIT = 20  # searches in one block
+MAX_QUERY_CHARS = 1000  # a search shows only 80, so a long query would go unseen
 
 
 class BlockSearch:
@@ -23,6 +24,8 @@ class BlockSearch:
         """Search, or say why not. A refused call does not count as a search."""
         if not 1 <= max_results <= MAX_RESULTS:
             return SearchReply([], f"max_results must be from 1 to {MAX_RESULTS}")
+        if len(query) > MAX_QUERY_CHARS:
+            return SearchReply([], f"a query is at most {MAX_QUERY_CHARS:,} characters")
         if self._count >= SEARCH_LIMIT:
             return SearchReply([], f"at most {SEARCH_LIMIT} searches in one block")
         self._count += 1

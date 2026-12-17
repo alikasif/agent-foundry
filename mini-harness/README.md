@@ -169,11 +169,12 @@ The model writes a fenced block whose first line is ` ```python run `,
   above the answer. `except Exception` cannot catch it. You see both in full (up
   to 200,000 characters each); the conversation keeps a copy cut to about 20,000.
 - **`web_search(query, max_results=5)`** is a Python function. It returns a list
-  of dicts with `title`, `url` and `content`. `max_results` is 1 to 10. It raises
-  `SearchError` if the search fails. At most 20 searches per block. It works with
-  the network on or off, and from threads, but not from other processes (a
-  `Pool` worker gets a `SearchError`). The time a search takes does not count
-  towards the block's time limit.
+  of dicts with `title`, `url` and `content`. `max_results` is 1 to 10, and a
+  query is at most 1,000 characters. It raises `SearchError` if the search fails
+  or a limit is broken. At most 20 searches per block. It works with the network
+  on or off, and from threads, but not from other processes (a `Pool` worker
+  gets a `SearchError`). The time a search takes does not count towards the
+  block's time limit.
 - **Time limit.** A block may run 60 seconds. Add `timeout=N` to the first line,
   as in ` ```bash run timeout=300 `, for up to 600. A bash or awk block that runs
   over is stopped, the result says so, and Python's variables stay. A Python block that runs over cannot

@@ -255,6 +255,21 @@ def test_an_exception_shows_the_last_line_of_the_traceback(
     )
 
 
+def test_an_exception_group_shows_a_line_with_text_not_its_border(
+    capsys: pytest.CaptureFixture[str],
+):
+    traceback = (
+        "  | ExceptionGroup: errors (1 sub-exception)\n"
+        "  +-+---------------- 1 ----------------\n"
+        "    | ValueError: boom\n"
+        "    +------------------------------------\n"
+    )
+
+    CodePrinter().finished(CodeResult("", "", traceback, None))
+
+    assert capsys.readouterr().out == "      exception: | ValueError: boom\n"
+
+
 def test_a_finished_block_with_no_text_says_so(capsys: pytest.CaptureFixture[str]):
     CodePrinter().finished(CodeResult(" \n", "", None, None))
 
@@ -312,6 +327,31 @@ def test_the_answer_is_printed_in_full(capsys: pytest.CaptureFixture[str]):
     CodePrinter().answered(answer)
 
     assert capsys.readouterr().out == answer + "\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("a\x1b]52;c;Zm9v\x07b", "a\ufffd]52;c;Zm9v\ufffdb"),
+        ("a\x1b[1A\x1b[2Kb", "a\ufffd[1A\ufffd[2Kb"),
+        ("a\rb", "a\ufffdb"),
+        ("a\x08b", "a\ufffdb"),
+        ("a\u202eb", "a\ufffdb"),
+    ],
+    ids=["clipboard", "erase line", "carriage return", "backspace", "direction"],
+)
+def test_the_answer_cannot_carry_terminal_commands(
+    text: str, shown: str, capsys: pytest.CaptureFixture[str]
+):
+    CodePrinter().answered(text)
+
+    assert capsys.readouterr().out == shown + "\n"
+
+
+def test_the_answer_keeps_its_line_ends_and_tabs(capsys: pytest.CaptureFixture[str]):
+    CodePrinter().answered("a\tb\r\nc\nd")
+
+    assert capsys.readouterr().out == "a\tb\nc\nd\n"
 
 
 # --- reasoning ---

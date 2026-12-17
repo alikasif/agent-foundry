@@ -82,22 +82,22 @@ def blocks_to_run(state: MessagesState, max_steps: int) -> list[Block]:
 def refused_reply(state: MessagesState, max_steps: int) -> Block | None:
     """A refused block for a reply with no block of its own, or None.
 
-    Two kinds of reply are refused, each once in a row: an empty one, and one that
-    ends with an unmarked block just after code was run (otherwise the block is an
-    example). Both are answers when no step is left to try again.
+    Two kinds of reply are refused: an empty one, and one that ends with an
+    unmarked block just after code was run (otherwise the block is an example).
+    Never straight after a note, so the two cannot trigger each other, and never
+    when no step is left to try again: then the reply is the answer.
     """
     *earlier, reply = state["messages"]
     assert isinstance(reply, AIMessage)
     if out_of_steps(state, max_steps):
         return None
-    last_told = earlier[-1].text if earlier and is_observation(earlier[-1]) else None
+    after_result = is_observation(earlier[-1])
+    if after_result and earlier[-1].text in (EMPTY_NOTE.text, NOT_MARKED_NOTE.text):
+        return None
     if is_empty(reply.text):
-        # A reply that was cut off is answered by the code step, with its own note.
-        empty = unfinished(reply) is None and last_told != EMPTY_NOTE.text
-        return Block("", "", problem=EMPTY_REPLY) if empty else None
-    if last_told is not None and last_told != NOT_MARKED_NOTE.text:
-        return unmarked_ending(reply.text)
-    return None
+        # An empty reply that was cut off is not refused: the turn ends.
+        return None if unfinished(reply) else Block("", "", problem=EMPTY_REPLY)
+    return unmarked_ending(reply.text) if after_result else None
 
 
 def run_block(
@@ -119,7 +119,7 @@ def answer_text(result: CodeResult) -> str:
     """What the user is shown: what the block printed, then what FINAL was given."""
     stdout, final = result.stdout, result.final or ""
     if not final.strip():
-        return stdout if stdout.strip() else NO_ANSWER
+        return stdout.rstrip("\n") if stdout.strip() else NO_ANSWER
     if not stdout.strip():
         return final
     return stdout + ("" if stdout.endswith("\n") else "\n") + final

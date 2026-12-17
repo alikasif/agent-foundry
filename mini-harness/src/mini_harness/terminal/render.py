@@ -21,6 +21,11 @@ UNSAFE = re.compile(
 )
 
 
+def replace_unsafe(text: str, keep: str = "") -> str:
+    """`text` with each unsafe character replaced, except those in `keep`."""
+    return UNSAFE.sub(lambda m: m.group() if m.group() in keep else "\ufffd", text)
+
+
 def one_line(text: str, width: int = 80) -> str:
     """The non-empty lines of `text` joined with " | ", cut to `width`.
 
@@ -28,8 +33,7 @@ def one_line(text: str, width: int = 80) -> str:
     terminal, or a text direction code, is replaced; a tab becomes a space.
     """
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    joined = " | ".join(lines).replace("\t", " ")
-    joined = UNSAFE.sub("\ufffd", joined)
+    joined = replace_unsafe(" | ".join(lines).replace("\t", " "))
     return joined[:width] + "..." if len(joined) > width else joined
 
 
@@ -172,10 +176,17 @@ class CodePrinter:
         print("\n".join(lines) or f"{RUN_INDENT}(no output)")
 
     def answered(self, text: str) -> None:
-        print(text)
+        """Print the answer in full. Code wrote it, so it is made safe like the rest.
+
+        Line ends and tabs stay; a carriage return could overwrite the line.
+        """
+        print(replace_unsafe(text.replace("\r\n", "\n"), keep="\n\t"))
 
 
 def last_line(text: str) -> str:
-    """The last line of `text` that is not blank. A traceback ends with its error."""
-    lines = [line for line in text.splitlines() if line.strip()]
+    """The last line of `text` with a letter or digit, so not a blank or a border.
+
+    A traceback ends with its error; an exception group ends with a border.
+    """
+    lines = [line for line in text.splitlines() if any(c.isalnum() for c in line)]
     return lines[-1] if lines else ""

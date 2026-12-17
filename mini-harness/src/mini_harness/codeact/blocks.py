@@ -106,9 +106,10 @@ def fenced_blocks(lines: list[str]) -> Iterator[Fenced]:
 
 
 def unmarked(fence: Fence) -> bool:
-    """Whether the fence opens code in a language the model can run, without `run`."""
+    """Whether the fence opens code in a language the model can run, and is not
+    marked run: `run` is not its second word, as `find_blocks` needs."""
     words = fence.info.split()
-    return bool(words) and words[0] in LANGUAGES and RUN_WORD not in words
+    return bool(words) and words[0] in LANGUAGES and words[1:2] != [RUN_WORD]
 
 
 def opening_fence(line: str) -> Fence | None:

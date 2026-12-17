@@ -70,14 +70,6 @@ class SessionEnded(RuntimeError):
     """The driver can no longer be used. The message says why."""
 
 
-class BadLine(SessionEnded):
-    """A line from the driver that is not a message. Carries the start of it."""
-
-    def __init__(self, line: bytes) -> None:
-        self.text = line[:1000].decode("utf-8", errors="replace").strip()
-        super().__init__(f"the code session sent a bad line: {self.text!r}")
-
-
 class Link:
     """The pipes to the driver. Each message is one line of JSON.
 
@@ -135,16 +127,18 @@ class Link:
             return DriverMessage.validate_python(json.loads(line))
         # A message of the wrong shape, bad JSON, or JSON nested too deep to read
         except (ValueError, RecursionError) as error:
-            raise BadLine(line) from error
+            start = line[:1000].decode("utf-8", errors="replace").strip()
+            raise SessionEnded(
+                f"the code session sent a bad line: {start!r}"
+            ) from error
 
     def wait_until_ready(self) -> None:
         """Wait for the driver's first message; if it is not "ready", say why."""
         try:
             first = self.receive()
-        except BadLine as bad:
-            # Docker's own errors, such as a missing python3, are plain text.
-            raise SandboxStartError(bad.text) from bad
-        except SessionEnded as ended:  # a first line over 10 MB
+        except SessionEnded as ended:
+            # Docker's own errors, such as a missing python3, are plain text, so
+            # they arrive as a bad line, which the message quotes.
             raise SandboxStartError(str(ended)) from ended
         if not isinstance(first, Ready):
             raise SandboxStartError("the code driver did not start")

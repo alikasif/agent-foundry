@@ -70,6 +70,15 @@ def test_a_ready_message_is_read():
         assert link.receive() == Ready(type="ready")
 
 
+def test_a_driver_that_starts_with_plain_text_is_a_start_error_quoting_it():
+    text = "OCI runtime exec failed: exec: python3: executable file not found"
+    with (
+        fake_driver(prints(text)) as link,
+        pytest.raises(SandboxStartError, match=f"sent a bad line: .*{text}"),
+    ):
+        link.wait_until_ready()
+
+
 def test_a_lone_surrogate_in_a_message_does_not_make_it_a_bad_line():
     line = (
         r'{"type": "done", "stdout": "a\ud800", "stderr": "", '

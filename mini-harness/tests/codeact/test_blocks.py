@@ -226,3 +226,14 @@ def test_a_tilde_fence_counts_too():
 )
 def test_other_endings_are_not_an_unmarked_block(reply: str):
     assert unmarked_ending(reply) is None
+
+
+@pytest.mark.parametrize(
+    "info",
+    ["python timeout=300 run", "python Run", "bash timeout=5", "awk x run"],
+)
+def test_a_run_that_is_not_the_second_word_is_refused_as_unmarked(info: str):
+    reply = f"Here it is.\n```{info}\nls\n```"
+
+    assert find_blocks(reply) == []
+    assert unmarked_ending(reply) == Block(info.split()[0], "ls", problem=NOT_MARKED)

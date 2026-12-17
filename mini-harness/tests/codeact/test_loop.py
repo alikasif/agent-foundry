@@ -395,6 +395,17 @@ def test_one_newline_separates_printed_text_that_already_ends_a_line():
     assert ("answered", "table\nanswer") in progress.events
 
 
+def test_final_with_no_answer_after_printed_text_adds_no_blank_line():
+    model = ScriptedModel([run_block("print('table')\nFINAL()")])
+    session = FakeCodeSession([answers("", stdout="table\n")])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, FakeSearch(), progress, "be brief")
+
+    ask(agent, "go")
+
+    assert ("answered", "table") in progress.events
+
+
 def test_a_final_block_with_nothing_to_show_says_so():
     model = ScriptedModel([run_block("FINAL()")])
     session = FakeCodeSession([answers("", stdout="\n")])
@@ -712,3 +723,46 @@ def test_text_before_an_invented_result_is_not_an_empty_reply():
 
     assert len(model.received) == 1
     assert progress.events == []
+
+
+# --- the two notes never follow each other ---
+
+
+def test_an_example_after_an_empty_reply_ends_the_turn():
+    example = ends_normally("Run this yourself:\n```bash\nrm -rf build\n```")
+    model = ScriptedModel([ends_normally(""), example])
+    session = FakeCodeSession([])
+    progress = FakeProgress()
+    agent = build_code_agent(model, session, FakeSearch(), progress, "be brief")
+
+    state = ask(agent, "go")
+
+    assert len(model.received) == 2
+    assert session.runs == []
+    assert refusals(progress) == [("refused", EMPTY_REPLY)]
+    assert state["messages"][-1].content == example.content
+
+
+def test_alternating_empty_and_unmarked_replies_do_not_use_every_step():
+    replies: list[str | AIMessage] = [ends_normally(""), unmarked()] * 4
+    model = ScriptedModel(replies)
+    agent = build_code_agent(
+        model, FakeCodeSession([]), FakeSearch(), FakeProgress(), "be brief"
+    )
+
+    ask(agent, "go")
+
+    assert len(model.received) == 2
+
+
+def test_an_empty_reply_straight_after_the_unmarked_note_ends_the_turn():
+    model = ScriptedModel([run_block("pass"), unmarked(), ends_normally("")])
+    progress = FakeProgress()
+    agent = build_code_agent(
+        model, FakeCodeSession([NOTHING]), FakeSearch(), progress, "be brief"
+    )
+
+    ask(agent, "go")
+
+    assert len(model.received) == 3
+    assert refusals(progress) == [("refused", NOT_MARKED)]

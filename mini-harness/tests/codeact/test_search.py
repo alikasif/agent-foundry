@@ -2,7 +2,7 @@ import pytest
 import requests
 from tavily.errors import BadRequestError, InvalidAPIKeyError, UsageLimitExceededError
 
-from mini_harness.codeact.search import BlockSearch
+from mini_harness.codeact.search import MAX_QUERY_CHARS, BlockSearch
 from mini_harness.sandbox.base import SearchReply
 from tests.fakes import FakeSearch
 
@@ -146,3 +146,33 @@ def test_each_block_has_its_own_twenty():
         first("x", 5)
 
     assert second("x", 5).error is None
+
+
+def test_a_query_over_the_limit_is_an_error_and_nothing_is_searched_or_shown():
+    search, client, shown = make_search()
+
+    reply = search("x" * (MAX_QUERY_CHARS + 1), 5)
+
+    assert reply.results == []
+    assert reply.error is not None
+    assert "1,000" in reply.error
+    assert client.searches == []
+    assert shown == []
+
+
+def test_a_query_of_exactly_the_limit_is_searched():
+    search, client, _ = make_search()
+
+    assert search("x" * MAX_QUERY_CHARS, 5).error is None
+    assert len(client.searches) == 1
+
+
+def test_refused_long_queries_do_not_count_towards_the_twenty():
+    search, client, _ = make_search()
+
+    for _ in range(30):
+        search("x" * (MAX_QUERY_CHARS + 1), 5)
+    replies = [search("x", 5) for _ in range(20)]
+
+    assert all(reply.error is None for reply in replies)
+    assert len(client.searches) == 20
