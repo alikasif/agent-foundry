@@ -2,7 +2,8 @@ import argparse
 import io
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
 
 from langgraph.graph.state import CompiledStateGraph
@@ -14,6 +15,8 @@ from mini_harness.codeact.graph import build_code_agent
 from mini_harness.codeact.observation import STOP_SEQUENCE
 from mini_harness.codeact.prompt import code_prompt
 from mini_harness.model.openrouter import openrouter_model
+from mini_harness.router.choose import Mode
+from mini_harness.router.conversation import Conversation
 from mini_harness.sandbox.docker.container import SandboxStartError, docker_sandbox
 from mini_harness.sandbox.docker.session import docker_code_session
 from mini_harness.terminal.chat import chat, run_turn
@@ -86,9 +89,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--mode",
-        choices=list(MODES),
-        default="react",
-        help="react: the model calls tools; codeact: the model writes Python, bash "
+        choices=["auto", *AGENT_OPENERS],
+        default="auto",
+        help="auto: the model picks react or codeact for each message; "
+        "react: the model calls tools; codeact: the model writes Python, bash "
         "or awk code that runs in the container (default: %(default)s)",
     )
     parser.add_argument("task", nargs="?", help="run this one task, then exit")
@@ -119,36 +123,37 @@ def git_problem(workspace: Workspace) -> str | None:
     return None if git is None else GIT_FOUND.format(git=git)
 
 
-def talk(
-    agent: CompiledStateGraph, task: str | None, show_reasoning: bool = False
-) -> None:
+def talk(conversation: Conversation, task: str | None) -> None:
     """Run the one task if there is one, otherwise chat."""
     if task is not None:
-        run_turn(agent, task, show_reasoning)
+        run_turn(conversation, task)
     else:
-        chat(agent, show_reasoning)
+        chat(conversation)
 
 
-def run_react(args: argparse.Namespace, workspace: Workspace) -> None:
+@contextmanager
+def react_agent(
+    args: argparse.Namespace, workspace: Workspace, search: SearchClient
+) -> Iterator[CompiledStateGraph]:
     """The ReAct loop: the model calls tools, and bash runs in a container."""
     print("Starting the container...", file=sys.stderr)
     with docker_sandbox(workspace.root, args.image, args.network) as sandbox:
-        search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
         tools = build_tools(ToolContext(workspace, sandbox, search))
-        agent = build_agent(
+        yield build_agent(
             openrouter_model(args.model, tools),
             tools,
             system_prompt(args.network),
             args.max_steps,
         )
-        talk(agent, args.task)
 
 
-def run_codeact(args: argparse.Namespace, workspace: Workspace) -> None:
+@contextmanager
+def codeact_agent(
+    args: argparse.Namespace, workspace: Workspace, search: SearchClient
+) -> Iterator[CompiledStateGraph]:
     """The CodeAct loop: the model writes code that runs in a container."""
     with docker_code_session(workspace.root, args.image, args.network) as session:
-        search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
-        agent = build_code_agent(
+        yield build_code_agent(
             openrouter_model(args.model, stop=[STOP_SEQUENCE]),
             session,
             search,
@@ -156,10 +161,32 @@ def run_codeact(args: argparse.Namespace, workspace: Workspace) -> None:
             code_prompt(args.network),
             args.max_steps,
         )
-        talk(agent, args.task, show_reasoning=True)
 
 
-MODES = {"react": run_react, "codeact": run_codeact}
+AgentOpener = Callable[
+    [argparse.Namespace, Workspace, SearchClient],
+    AbstractContextManager[CompiledStateGraph],
+]
+AGENT_OPENERS: dict[Mode, AgentOpener] = {
+    "react": react_agent,
+    "codeact": codeact_agent,
+}
+
+
+@contextmanager
+def open_conversation(
+    args: argparse.Namespace, workspace: Workspace
+) -> Iterator[Conversation]:
+    """Start the loops the mode needs. In auto, a router model picks one per message."""
+    search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
+    modes: list[Mode] = list(AGENT_OPENERS) if args.mode == "auto" else [args.mode]
+    with ExitStack() as stack:
+        agents = {
+            mode: stack.enter_context(AGENT_OPENERS[mode](args, workspace, search))
+            for mode in modes
+        }
+        router = openrouter_model(args.model) if args.mode == "auto" else None
+        yield Conversation(agents, router)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -171,7 +198,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if problem := git_problem(workspace):
             print(problem, file=sys.stderr)
             return START_FAILED_EXIT_CODE
-        MODES[args.mode](args, workspace)
+        with open_conversation(args, workspace) as conversation:
+            talk(conversation, args.task)
     except SandboxStartError as error:
         print(f"mini-harness: {error}", file=sys.stderr)
         return START_FAILED_EXIT_CODE

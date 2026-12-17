@@ -1,9 +1,12 @@
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
+from langgraph.graph.state import CompiledStateGraph
 
 from mini_harness.agent.graph import build_agent
 from mini_harness.codeact.graph import build_code_agent
+from mini_harness.router.choose import Mode
+from mini_harness.router.conversation import Conversation
 from mini_harness.sandbox.base import CodeResult
 from mini_harness.terminal.chat import chat, run_turn
 from mini_harness.terminal.render import CodePrinter
@@ -17,6 +20,11 @@ from tests.fakes import (
     call_tools,
     ends_normally,
 )
+
+
+def alone(agent: CompiledStateGraph, mode: Mode = "react") -> Conversation:
+    """A conversation with one loop, so no model chooses and nothing is copied."""
+    return Conversation({mode: agent})
 
 
 def type_lines(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
@@ -35,7 +43,7 @@ def type_lines(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
 def test_turn_prints_the_reply(capsys: pytest.CaptureFixture[str]):
     agent = build_agent(ScriptedModel(["hi there"]), [], "be brief")
 
-    run_turn(agent, "hello")
+    run_turn(alone(agent), "hello")
 
     assert capsys.readouterr().out == "hi there\n"
 
@@ -43,7 +51,7 @@ def test_turn_prints_the_reply(capsys: pytest.CaptureFixture[str]):
 def test_whitespace_reply_is_reported(capsys: pytest.CaptureFixture[str]):
     agent = build_agent(ScriptedModel(["  \n"]), [], "be brief")
 
-    run_turn(agent, "hello")
+    run_turn(alone(agent), "hello")
 
     assert "(no reply)" in capsys.readouterr().out
 
@@ -51,7 +59,7 @@ def test_whitespace_reply_is_reported(capsys: pytest.CaptureFixture[str]):
 def test_empty_reply_is_reported(capsys: pytest.CaptureFixture[str]):
     agent = build_agent(ScriptedModel([""]), [], "be brief")
 
-    run_turn(agent, "hello")
+    run_turn(alone(agent), "hello")
 
     assert "(no reply)" in capsys.readouterr().out
 
@@ -60,7 +68,7 @@ def test_chat_stops_on_exit(monkeypatch: pytest.MonkeyPatch):
     model = ScriptedModel(["hi"])
     type_lines(monkeypatch, ["hello", "exit", "never asked"])
 
-    chat(build_agent(model, [], "be brief"))
+    chat(alone(build_agent(model, [], "be brief")))
 
     assert len(model.received) == 1
 
@@ -69,7 +77,7 @@ def test_chat_stops_at_end_of_input(monkeypatch: pytest.MonkeyPatch):
     model = ScriptedModel(["hi"])
     type_lines(monkeypatch, ["hello"])
 
-    chat(build_agent(model, [], "be brief"))
+    chat(alone(build_agent(model, [], "be brief")))
 
     assert len(model.received) == 1
 
@@ -79,7 +87,7 @@ def test_streamed_reply_is_printed_once(capsys: pytest.CaptureFixture[str]):
         messages=iter([AIMessage("hello streaming world")]), streaming=True
     )
 
-    run_turn(build_agent(model, [], "be brief"), "hi")
+    run_turn(alone(build_agent(model, [], "be brief")), "hi")
 
     assert capsys.readouterr().out == "hello streaming world\n"
 
@@ -89,10 +97,10 @@ def test_each_streamed_reply_is_printed_once(capsys: pytest.CaptureFixture[str])
         messages=iter([AIMessage("first answer"), AIMessage("second answer")]),
         streaming=True,
     )
-    agent = build_agent(model, [], "be brief")
+    conversation = alone(build_agent(model, [], "be brief"))
 
-    run_turn(agent, "one")
-    run_turn(agent, "two")
+    run_turn(conversation, "one")
+    run_turn(conversation, "two")
 
     assert capsys.readouterr().out == "first answer\nsecond answer\n"
 
@@ -106,7 +114,7 @@ def echo(text: str) -> str:
 def test_tool_steps_and_the_answer_are_printed(capsys: pytest.CaptureFixture[str]):
     model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "all done"])
 
-    run_turn(build_agent(model, [echo], "be brief"), "go")
+    run_turn(alone(build_agent(model, [echo], "be brief")), "go")
 
     assert capsys.readouterr().out == (
         "[step 1] echo  text=hi\n         hi\nall done\n"
@@ -116,7 +124,7 @@ def test_tool_steps_and_the_answer_are_printed(capsys: pytest.CaptureFixture[str
 def test_failed_tool_calls_are_shown_as_errors(capsys: pytest.CaptureFixture[str]):
     model = ScriptedModel([call_tools(("nope", {})), "ok"])
 
-    run_turn(build_agent(model, [echo], "be brief"), "go")
+    run_turn(alone(build_agent(model, [echo], "be brief")), "go")
 
     assert "error: " in capsys.readouterr().out
 
@@ -125,7 +133,7 @@ def test_hitting_the_step_limit_is_announced(capsys: pytest.CaptureFixture[str])
     model = ScriptedModel([call_tools(("echo", {"text": "again"})) for _ in range(5)])
     agent = build_agent(model, [echo], "be brief", max_steps=2)
 
-    run_turn(agent, "go")
+    run_turn(alone(agent), "go")
 
     assert "step limit reached" in capsys.readouterr().out
 
@@ -133,7 +141,7 @@ def test_hitting_the_step_limit_is_announced(capsys: pytest.CaptureFixture[str])
 def test_no_limit_notice_when_the_agent_answers(capsys: pytest.CaptureFixture[str]):
     model = ScriptedModel([call_tools(("echo", {"text": "hi"})), "all done"])
 
-    run_turn(build_agent(model, [echo], "be brief", max_steps=2), "go")
+    run_turn(alone(build_agent(model, [echo], "be brief", max_steps=2)), "go")
 
     assert "step limit" not in capsys.readouterr().out
 
@@ -148,7 +156,7 @@ def test_a_code_loop_cut_short_by_the_step_limit_is_announced(
         model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=2
     )
 
-    run_turn(agent, "go")
+    run_turn(alone(agent, "codeact"), "go")
 
     assert "step limit reached" in capsys.readouterr().out
 
@@ -159,13 +167,11 @@ def test_no_limit_notice_when_the_code_loop_answers(
     block = ends_normally("Now.\n```python run\npass\n```")
     model = ScriptedModel([block, ends_normally("all done")])
     session = FakeCodeSession([CodeResult("", "", None, None)])
-
-    run_turn(
-        build_code_agent(
-            model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=2
-        ),
-        "go",
+    agent = build_code_agent(
+        model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=2
     )
+
+    run_turn(alone(agent, "codeact"), "go")
 
     assert "step limit" not in capsys.readouterr().out
 
@@ -181,7 +187,7 @@ def test_a_final_answer_is_printed_once_after_what_the_block_printed(
     session = FakeCodeSession([CodeResult("table\n", "", None, "answer")])
     agent = build_code_agent(model, session, FakeSearch(), CodePrinter(), "be brief")
 
-    run_turn(agent, "go")
+    run_turn(alone(agent, "codeact"), "go")
 
     out = capsys.readouterr().out
     assert out.endswith("[run] python, 2 lines\ntable\nanswer\n")
@@ -197,7 +203,7 @@ def test_a_final_answer_at_the_step_limit_is_not_reported_as_cut_short(
         model, session, FakeSearch(), FakeProgress(), "be brief", max_steps=1
     )
 
-    run_turn(agent, "go")
+    run_turn(alone(agent, "codeact"), "go")
 
     assert "step limit" not in capsys.readouterr().out
 
@@ -209,7 +215,7 @@ def test_a_code_turn_prints_each_block_its_result_and_the_reply(
     session = FakeCodeSession([CodeResult("1024\n", "", None, None)])
     agent = build_code_agent(model, session, FakeSearch(), CodePrinter(), "be brief")
 
-    run_turn(agent, "go")
+    run_turn(alone(agent, "codeact"), "go")
 
     assert capsys.readouterr().out == (
         "Now.\n```python run\nprint(2**10)\n```\n"
@@ -228,25 +234,25 @@ def streams_reasoning() -> ReasoningModel:
     )
 
 
-def test_reasoning_is_shown_as_a_thinking_line_when_asked_for(
+def test_reasoning_is_shown_as_a_thinking_line_in_codeact_mode(
     capsys: pytest.CaptureFixture[str],
 ):
     agent = build_code_agent(
         streams_reasoning(), FakeCodeSession([]), FakeSearch(), CodePrinter(), "x"
     )
 
-    run_turn(agent, "go", show_reasoning=True)
+    run_turn(alone(agent, "codeact"), "go")
 
     assert capsys.readouterr().out == "thinking...\nDone.\n"
 
 
-def test_reasoning_is_not_shown_by_default(capsys: pytest.CaptureFixture[str]):
-    run_turn(build_agent(streams_reasoning(), [], "be brief"), "go")
+def test_reasoning_is_not_shown_in_react_mode(capsys: pytest.CaptureFixture[str]):
+    run_turn(alone(build_agent(streams_reasoning(), [], "be brief")), "go")
 
     assert capsys.readouterr().out == "Done.\n"
 
 
-def test_chat_passes_show_reasoning_on(
+def test_chat_shows_the_reasoning_of_a_codeact_turn(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     type_lines(monkeypatch, ["hello"])
@@ -254,6 +260,117 @@ def test_chat_passes_show_reasoning_on(
         streams_reasoning(), FakeCodeSession([]), FakeSearch(), CodePrinter(), "x"
     )
 
-    chat(agent, show_reasoning=True)
+    chat(alone(agent, "codeact"))
 
     assert capsys.readouterr().out == "thinking...\nDone.\n"
+
+
+# --- the harness picks the mode ---
+
+
+def routed(
+    router_replies: list[str | AIMessage],
+    react: list[str | AIMessage],
+    code: list[str | AIMessage],
+    results: list[CodeResult] | None = None,
+) -> Conversation:
+    """Both loops, scripted, and a router that gives the given replies."""
+    loops: dict[Mode, CompiledStateGraph] = {
+        "react": build_agent(ScriptedModel(react), [echo], "react prompt"),
+        "codeact": build_code_agent(
+            ScriptedModel(code),
+            FakeCodeSession(results or []),
+            FakeSearch(),
+            CodePrinter(),
+            "code prompt",
+        ),
+    }
+    return Conversation(loops, ScriptedModel(router_replies))
+
+
+def test_the_mode_the_router_chose_is_printed_first_for_react(
+    capsys: pytest.CaptureFixture[str],
+):
+    conversation = routed(["tools"], ["hi there"], [])
+
+    run_turn(conversation, "hello")
+
+    assert capsys.readouterr().out == "[mode] react\nhi there\n"
+
+
+def test_the_mode_the_router_chose_is_printed_first_for_codeact(
+    capsys: pytest.CaptureFixture[str],
+):
+    conversation = routed(
+        ["code"],
+        [],
+        [code_block("print(2**10)"), ends_normally("ok")],
+        [CodeResult("1024\n", "", None, None)],
+    )
+
+    run_turn(conversation, "compute")
+
+    assert capsys.readouterr().out.startswith(
+        "[mode] codeact\nNow.\n```python run\nprint(2**10)\n```\n[run] python"
+    )
+
+
+def test_the_routing_reply_is_not_printed(capsys: pytest.CaptureFixture[str]):
+    run_turn(routed(["tools"], ["hi"], []), "hello")
+
+    assert "tools" not in capsys.readouterr().out.replace("[mode] react", "")
+
+
+def test_a_conversation_with_one_loop_prints_no_mode_line(
+    capsys: pytest.CaptureFixture[str],
+):
+    run_turn(alone(build_agent(ScriptedModel(["hi"]), [], "p"), "codeact"), "hello")
+
+    assert "[mode]" not in capsys.readouterr().out
+
+
+def test_the_routing_tokens_count_in_the_turns_total(
+    capsys: pytest.CaptureFixture[str],
+):
+    routing = AIMessage(
+        "tools",
+        usage_metadata={"input_tokens": 10, "output_tokens": 1, "total_tokens": 11},
+    )
+    reply = AIMessage(
+        "hi", usage_metadata={"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+    )
+
+    run_turn(routed([routing], [reply], []), "hello")
+
+    assert capsys.readouterr().out.endswith("tokens: 15 in / 3 out\n")
+
+
+def test_the_routing_tokens_show_even_when_the_loop_reports_none(
+    capsys: pytest.CaptureFixture[str],
+):
+    routing = AIMessage(
+        "tools",
+        usage_metadata={"input_tokens": 10, "output_tokens": 1, "total_tokens": 11},
+    )
+
+    run_turn(routed([routing], ["hi"], []), "hello")
+
+    assert capsys.readouterr().out.endswith("tokens: 10 in / 1 out\n")
+
+
+def test_the_next_question_is_routed_with_the_last_exchange(
+    capsys: pytest.CaptureFixture[str],
+):
+    router = ScriptedModel(["tools", "tools"])
+    loops: dict[Mode, CompiledStateGraph] = {
+        "react": build_agent(ScriptedModel(["one", "two"]), [], "p"),
+        "codeact": build_code_agent(
+            ScriptedModel([]), FakeCodeSession([]), FakeSearch(), CodePrinter(), "p"
+        ),
+    }
+    conversation = Conversation(loops, router)
+
+    run_turn(conversation, "first")
+    run_turn(conversation, "second")
+
+    assert "Last answer: one" in router.received[1][1].text

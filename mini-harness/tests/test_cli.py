@@ -165,7 +165,15 @@ def test_task_prints_the_reply_and_exits_without_reading_input(
     monkeypatch.setattr("builtins.input", pytest.fail)
 
     code = cli.main(
-        ["--workspace", str(tmp_path), "--model", "some/model", "say hello"]
+        [
+            "--workspace",
+            str(tmp_path),
+            "--model",
+            "some/model",
+            "--mode",
+            "react",
+            "say hello",
+        ]
     )
 
     captured = capsys.readouterr()
@@ -199,7 +207,17 @@ def test_ctrl_c_stops_a_streaming_reply_straight_away(
     started = time.monotonic()
 
     key_press.start()
-    code = cli.main(["--workspace", str(tmp_path), "--model", "some/model", "talk"])
+    code = cli.main(
+        [
+            "--workspace",
+            str(tmp_path),
+            "--model",
+            "some/model",
+            "--mode",
+            "react",
+            "talk",
+        ]
+    )
 
     assert code == 130
     assert time.monotonic() - started < 2  # the full reply takes about 8 seconds
@@ -249,7 +267,19 @@ def test_max_steps_limits_the_agent(
     endless = ScriptedModel([call_tools(("list_files", {})) for _ in range(5)])
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: endless)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "--max-steps", "2", "look"])
+    cli.main(
+        [
+            "--workspace",
+            str(tmp_path),
+            "--model",
+            "m",
+            "--mode",
+            "react",
+            "--max-steps",
+            "2",
+            "look",
+        ]
+    )
 
     assert len(endless.received) == 2
     assert "step limit reached" in capsys.readouterr().out
@@ -262,7 +292,9 @@ def test_the_agent_can_read_files_in_the_workspace(
     model = ScriptedModel([call_tools(("read_file", {"path": "notes.txt"})), "done"])
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "read it"])
+    cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "read it"]
+    )
 
     assert "remember the milk" in capsys.readouterr().out
 
@@ -272,7 +304,7 @@ def test_model_comes_from_the_environment(
 ):
     monkeypatch.setenv("MODEL", "env/model")
 
-    cli.main(["--workspace", str(tmp_path), "say hello"])
+    cli.main(["--workspace", str(tmp_path), "--mode", "react", "say hello"])
 
     assert models_asked_for == ["env/model"]
 
@@ -282,7 +314,17 @@ def test_model_flag_wins_over_the_environment(
 ):
     monkeypatch.setenv("MODEL", "env/model")
 
-    cli.main(["--workspace", str(tmp_path), "--model", "flag/model", "say hello"])
+    cli.main(
+        [
+            "--workspace",
+            str(tmp_path),
+            "--model",
+            "flag/model",
+            "--mode",
+            "react",
+            "say hello",
+        ]
+    )
 
     assert models_asked_for == ["flag/model"]
 
@@ -307,7 +349,7 @@ def test_container_defaults_to_no_network(
     model = ScriptedModel(["hello"])
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
     assert fake_docker.starts == [(tmp_path.resolve(), "python:3.13-slim", False)]
     assert "network is off" in str(model.received[0][0].content)
@@ -325,6 +367,8 @@ def test_network_and_image_flags(
             str(tmp_path),
             "--model",
             "m",
+            "--mode",
+            "react",
             "--network",
             "--image",
             "x:1",
@@ -348,7 +392,9 @@ def test_the_agent_can_run_bash(
     )
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "run it"])
+    cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "run it"]
+    )
 
     assert "fizz" in capsys.readouterr().out
 
@@ -514,7 +560,9 @@ def test_the_agent_can_search_the_web(tmp_path: Path, monkeypatch: pytest.Monkey
     )
     monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "look it up"])
+    cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "look it up"]
+    )
 
     assert created_with == ["test-tavily-key"]
     assert search.searches == [("python release", 5)]
@@ -536,7 +584,7 @@ def test_search_key_with_a_stray_line_ending_reaches_the_client_clean(
         cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
     )
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
     assert created_with == ["tvly-secret"]
 
@@ -553,7 +601,7 @@ def test_openrouter_key_with_a_stray_line_ending_is_clean_when_the_model_is_buil
 
     monkeypatch.setattr(cli, "openrouter_model", fake_model)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
     assert seen == ["sk-or-secret"]
 
@@ -575,15 +623,6 @@ def test_blank_key_is_reported_as_not_set(
 
 
 # --- --mode codeact ---
-
-
-def test_the_mode_defaults_to_react(
-    tmp_path: Path, fake_docker: FakeDocker, fake_code_docker: FakeCodeDocker
-):
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
-
-    assert len(fake_docker.starts) == 1
-    assert fake_code_docker.starts == []
 
 
 def test_an_unknown_mode_is_rejected(
@@ -790,7 +829,7 @@ def test_react_mode_does_not_show_the_reasoning(
 ):
     streams_reasoning(monkeypatch)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "go"])
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "go"])
 
     assert capsys.readouterr().out == "Done.\n"
 
@@ -822,7 +861,7 @@ def test_react_mode_sends_no_stop_sequence(
 
     monkeypatch.setattr(cli, "openrouter_model", fake_model)
 
-    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
     assert stops == []
 
@@ -836,3 +875,201 @@ def test_the_mode_help_says_codeact_writes_python_bash_and_awk(
     help_text = capsys.readouterr().out
     assert "bash" in help_text
     assert "awk" in help_text
+
+
+# --- --mode auto and --mode react ---
+
+
+@dataclass
+class ScriptedModels:
+    """Stands in for openrouter_model, and tells the three uses of it apart.
+
+    The router's model offers no tools and no stop sequence, the ReAct loop's
+    offers tools, the CodeAct loop's a stop sequence.
+    """
+
+    router: ScriptedModel = field(default_factory=lambda: ScriptedModel([]))
+    react: ScriptedModel = field(default_factory=lambda: ScriptedModel([]))
+    code: ScriptedModel = field(default_factory=lambda: ScriptedModel([]))
+    asked: list[tuple[list[object], list[str]]] = field(default_factory=list)
+
+    def __call__(self, model_id: str, tools=(), stop=()) -> ScriptedModel:
+        self.asked.append((list(tools), list(stop)))
+        if tools:
+            return self.react
+        return self.code if stop else self.router
+
+
+@pytest.fixture
+def models(monkeypatch: pytest.MonkeyPatch) -> ScriptedModels:
+    scripted = ScriptedModels()
+    monkeypatch.setattr(cli, "openrouter_model", scripted)
+    return scripted
+
+
+def test_the_mode_defaults_to_auto_and_starts_both_containers(
+    tmp_path: Path, fake_docker: FakeDocker, fake_code_docker: FakeCodeDocker
+):
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert len(fake_docker.starts) == 1
+    assert len(fake_code_docker.starts) == 1
+
+
+def test_auto_gives_a_tools_task_to_react_and_names_the_mode(
+    tmp_path: Path, models: ScriptedModels, capsys: pytest.CaptureFixture[str]
+):
+    models.router = ScriptedModel(["tools"])
+    models.react = ScriptedModel(["listed"])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "list the files"])
+
+    assert capsys.readouterr().out == "[mode] react\nlisted\n"
+
+
+def test_auto_gives_a_code_task_to_codeact_and_names_the_mode(
+    tmp_path: Path,
+    models: ScriptedModels,
+    fake_code_docker: FakeCodeDocker,
+    capsys: pytest.CaptureFixture[str],
+):
+    fake_code_docker.results = [CodeResult("1024\n", "", None, None)]
+    models.router = ScriptedModel(["code"])
+    models.code = ScriptedModel(
+        [ends_normally("Compute.\n```python run\nprint(2**10)\n```"), "ok"]
+    )
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "compute"])
+
+    assert fake_code_docker.session is not None
+    assert fake_code_docker.session.runs == [("python", "print(2**10)")]
+    assert capsys.readouterr().out.startswith("[mode] codeact\n")
+
+
+def test_the_router_gets_a_model_with_no_tools_and_no_stop_sequence(
+    tmp_path: Path, models: ScriptedModels
+):
+    models.router = ScriptedModel(["tools"])
+    models.react = ScriptedModel(["listed"])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert ([], []) in models.asked
+    assert len(models.asked) == 3  # the router, ReAct and CodeAct
+
+
+def test_the_routing_reply_is_not_printed(
+    tmp_path: Path, models: ScriptedModels, capsys: pytest.CaptureFixture[str]
+):
+    models.router = ScriptedModel(["tools"])
+    models.react = ScriptedModel(["listed"])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert "tools" not in capsys.readouterr().out.replace("[mode] react", "")
+
+
+def test_react_mode_starts_only_the_react_container_and_makes_no_routing_call(
+    tmp_path: Path,
+    models: ScriptedModels,
+    fake_docker: FakeDocker,
+    fake_code_docker: FakeCodeDocker,
+    capsys: pytest.CaptureFixture[str],
+):
+    models.react = ScriptedModel(["listed"])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
+
+    assert len(fake_docker.starts) == 1
+    assert fake_code_docker.starts == []
+    assert len(models.asked) == 1
+    assert capsys.readouterr().out == "listed\n"
+
+
+def test_codeact_mode_starts_only_the_code_container_and_makes_no_routing_call(
+    tmp_path: Path,
+    models: ScriptedModels,
+    fake_docker: FakeDocker,
+    fake_code_docker: FakeCodeDocker,
+    capsys: pytest.CaptureFixture[str],
+):
+    models.code = ScriptedModel([ends_normally("hello")])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "hi"])
+
+    assert fake_docker.starts == []
+    assert len(fake_code_docker.starts) == 1
+    assert len(models.asked) == 1
+    assert capsys.readouterr().out == "hello\n"
+
+
+def test_the_search_client_is_created_once_in_auto(
+    tmp_path: Path, models: ScriptedModels, monkeypatch: pytest.MonkeyPatch
+):
+    created_with: list[str] = []
+
+    def fake_client(api_key: str) -> FakeSearch:
+        created_with.append(api_key)
+        return FakeSearch()
+
+    monkeypatch.setattr(cli, "TavilyClient", fake_client)
+    models.router = ScriptedModel(["tools"])
+    models.react = ScriptedModel(["listed"])
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
+
+    assert created_with == ["test-tavily-key"]
+
+
+def test_both_containers_are_removed_after_ctrl_c_in_auto(
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    fake_code_docker: FakeCodeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def interrupt(prompt: str = "") -> str:
+        assert fake_docker.running and fake_code_docker.running
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupt)
+
+    assert cli.main(["--workspace", str(tmp_path), "--model", "m"]) == 130
+    assert not fake_docker.running
+    assert not fake_code_docker.running
+
+
+def test_the_mode_help_says_what_auto_does(capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit):
+        cli.parse_args(["--help"])
+
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "auto: " in help_text
+    assert "picks" in help_text
+    assert "(default: auto)" in help_text
+
+
+def test_a_chat_in_auto_moves_between_the_loops_and_each_sees_the_other_ones_turns(
+    tmp_path: Path,
+    models: ScriptedModels,
+    fake_code_docker: FakeCodeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    fake_code_docker.results = [CodeResult("42\n", "", None, None)]
+    models.router = ScriptedModel(["code", "tools"])
+    models.code = ScriptedModel(
+        [ends_normally("Run.\n```python run\nprint(6*7)\n```"), "It is 42."]
+    )
+    models.react = ScriptedModel(
+        [call_tools(("list_files", {})), "There are no files."]
+    )
+    lines = iter(["what is 6*7?", "list the files", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m"])
+
+    seen_by_react = [(m.type, m.text) for m in models.react.received[0][1:]]
+    assert seen_by_react == [
+        ("human", "what is 6*7?"),
+        ("ai", "It is 42."),
+        ("human", "list the files"),
+    ]

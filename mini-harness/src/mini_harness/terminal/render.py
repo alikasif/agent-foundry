@@ -3,9 +3,10 @@ import sys
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage, UsageMetadata
 from langchain_core.outputs import ChatGenerationChunk, GenerationChunk
 
+from mini_harness.router.choose import Choice
 from mini_harness.sandbox.base import CodeResult
 
 STEP_INDENT = " " * len("[step 1] ")
@@ -93,10 +94,18 @@ class Renderer:
             print(
                 f"[step {self._step}] {call['name']}  (arguments were not valid JSON)"
             )
-        if message.usage_metadata:
+        self._count(message.usage_metadata)
+
+    def routed(self, choice: Choice) -> None:
+        """Name the mode the router chose, and count the tokens it used."""
+        print(f"[mode] {choice.mode}")
+        self._count(choice.usage)
+
+    def _count(self, usage: UsageMetadata | None) -> None:
+        if usage:
             self._usage_reported = True
-            self._input_tokens += message.usage_metadata["input_tokens"]
-            self._output_tokens += message.usage_metadata["output_tokens"]
+            self._input_tokens += usage["input_tokens"]
+            self._output_tokens += usage["output_tokens"]
 
     def tool_result(self, message: ToolMessage) -> None:
         prefix = "error: " if message.status == "error" else ""
