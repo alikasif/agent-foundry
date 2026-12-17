@@ -15,3 +15,11 @@ def make_junction(link: Path, target: Path) -> None:
         _winapi.CreateJunction(str(target), str(link))
     else:
         pytest.skip("junctions exist only on Windows")
+
+
+def make_folder_link(link: Path, target: Path) -> None:
+    """Make `link` a link to the folder `target`: a junction, or else a symlink."""
+    if sys.platform == "win32":
+        make_junction(link, target)
+    else:
+        link.symlink_to(target, target_is_directory=True)

@@ -12,7 +12,7 @@ from langchain_openrouter.chat_models import (
 
 from mini_harness.agent.graph import build_agent
 from mini_harness.model.openrouter import openrouter_model
-from tests.fakes import ScriptedModel, finished_with
+from tests.fakes import FakeSave, ScriptedModel, finished_with
 
 
 @tool
@@ -61,7 +61,9 @@ def test_filled_in_call_ids_and_names_reach_the_request():
         ],
         response_metadata=finished_with("tool_calls"),
     )
-    agent = build_agent(ScriptedModel([without_ids, "ok"]), [echo], "be brief")
+    agent = build_agent(
+        ScriptedModel([without_ids, "ok"]), [echo], "be brief", FakeSave()
+    )
     config: RunnableConfig = {"configurable": {"thread_id": "t"}}
 
     state = agent.invoke({"messages": [HumanMessage("go")]}, config)

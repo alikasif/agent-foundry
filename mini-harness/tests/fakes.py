@@ -64,6 +64,23 @@ class FakeCodeSession:
         return self._results.pop(0)
 
 
+class FakeSave:
+    """A save function that keeps the texts it was given, and names each one.
+
+    With an error, it saves nothing and raises that instead.
+    """
+
+    def __init__(self, error: OSError | None = None) -> None:
+        self.texts: list[str] = []
+        self.error = error
+
+    def __call__(self, text: str) -> str:
+        if self.error is not None:
+            raise self.error
+        self.texts.append(text)
+        return f"saved/{len(self.texts)}.txt"
+
+
 class FakeProgress:
     """A code progress that records what it was told, as (event, details...)."""
 

@@ -10,7 +10,7 @@ from mini_harness.router.conversation import Conversation
 from mini_harness.sandbox.docker.session import docker_code_session
 from mini_harness.terminal.chat import run_turn
 from mini_harness.terminal.render import CodePrinter
-from tests.fakes import FakeSearch, ScriptedModel, ends_normally
+from tests.fakes import FakeSave, FakeSearch, ScriptedModel, ends_normally
 
 IMAGE = "python:3.13-slim"
 
@@ -30,7 +30,7 @@ def test_variables_survive_a_react_turn_between_two_codeact_turns(
             run_block("FINAL(x + 1)"),
         ]
     )
-    react = build_agent(ScriptedModel(["Hello."]), [], "react prompt")
+    react = build_agent(ScriptedModel(["Hello."]), [], "react prompt", FakeSave())
     with docker_code_session(tmp_path, IMAGE, network=False) as session:
         codeact = build_code_agent(
             code_model, session, FakeSearch(), CodePrinter(), "code prompt"

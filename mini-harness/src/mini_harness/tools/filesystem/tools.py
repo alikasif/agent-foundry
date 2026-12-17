@@ -1,19 +1,37 @@
+import io
 import os
+from typing import Annotated
 
 from langchain_core.tools import BaseTool, tool
+from pydantic import Field
 
-from mini_harness.tools.errors import file_errors, refuse_folder
+from mini_harness.tools.errors import ToolError, file_errors, refuse_folder
 from mini_harness.workspace.paths import Workspace
+
+# The most a part of a file may hold, note included. It is the limit the agent
+# puts on every result, so a part is never saved again.
+PART_LIMIT = 20_000
+NOTE_ROOM = 200  # characters kept free for the note at the end of a part
 
 
 def filesystem_tools(workspace: Workspace) -> list[BaseTool]:
     @tool
-    def read_file(path: str) -> str:
-        """Read a text file. The path is relative to the workspace."""
+    def read_file(
+        path: str,
+        start_line: Annotated[int, Field(ge=1)] = 1,
+        max_lines: Annotated[int, Field(ge=1)] | None = None,
+    ) -> str:
+        """Read a text file. The path is relative to the workspace.
+
+        A file too big to return whole comes back in parts of whole lines. The end
+        of each part tells you the start_line of the next. To read a part you
+        choose, give start_line (the first line is 1) and max_lines.
+        """
         with file_errors(path):
             target = workspace.resolve(path)
             refuse_folder(target, path)
-            return target.read_text(encoding="utf-8")
+            text = target.read_text(encoding="utf-8")
+        return read_part(text, start_line, max_lines)
 
     @tool
     def write_file(path: str, content: str) -> str:
@@ -51,3 +69,44 @@ def filesystem_tools(workspace: Workspace) -> list[BaseTool]:
         return "\n".join(sorted(names)) or "(empty folder)"
 
     return [read_file, write_file, list_files]
+
+
+def read_part(text: str, start_line: int, max_lines: int | None) -> str:
+    """Whole lines of `text` from `start_line`, at most `max_lines`, within the limit.
+
+    A part that stops before the end of the text ends in a note with the start_line
+    of the next part. A line too long to show is cut by characters.
+    """
+    if start_line == 1 and max_lines is None and len(text) <= PART_LIMIT:
+        return text
+    lines = io.StringIO(text).readlines()  # only "\n" ends a line, as in bash
+    total = len(lines)
+    if start_line > max(total, 1):  # line 1 of an empty file is simply empty
+        raise ToolError(
+            f"start_line {start_line:,} is past the end; the file has {total:,} lines"
+        )
+    first = start_line - 1
+    last = total if max_lines is None else min(total, first + max_lines)
+    room = PART_LIMIT - NOTE_ROOM
+    end, size = first, 0
+    while end < last and size + len(lines[end]) <= room:
+        size += len(lines[end])
+        end += 1
+    if end == first < last:
+        return cut_line(lines[first].rstrip("\n"), start_line, total, room)
+    part = "".join(lines[first:end])
+    if end == total:
+        return part
+    shown = f"lines {start_line:,} to {end:,} of {total:,}"
+    return f"{part}[{shown}; go on with start_line={end + 1}]"
+
+
+def cut_line(line: str, number: int, total: int, room: int) -> str:
+    """The start of a line too long to show, and a note that points to bash."""
+    note = (
+        f"line {number:,} has {len(line):,} characters, so only the first {room:,} "
+        "are shown; use bash to see the rest"
+    )
+    if number < total:
+        note += f"; go on with start_line={number + 1}"
+    return f"{line[:room]}\n[{note}]"

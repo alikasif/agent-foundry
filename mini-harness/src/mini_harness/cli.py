@@ -11,6 +11,7 @@ from tavily import TavilyClient
 
 from mini_harness.agent.graph import build_agent
 from mini_harness.agent.prompt import system_prompt
+from mini_harness.agent.steps import Save
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.codeact.observation import STOP_SEQUENCE
 from mini_harness.codeact.prompt import code_prompt
@@ -23,6 +24,7 @@ from mini_harness.terminal.chat import chat, run_turn
 from mini_harness.terminal.render import CodePrinter
 from mini_harness.tools.registry import ToolContext, build_tools
 from mini_harness.tools.web_search.tool import SearchClient
+from mini_harness.workspace.outputs import OutputsStartError, saved_outputs
 from mini_harness.workspace.paths import Workspace, find_git, has_git_part
 
 API_KEY_VARIABLE = "OPENROUTER_API_KEY"
@@ -138,7 +140,7 @@ def with_mode_note(args: argparse.Namespace, prompt: str) -> str:
 
 @contextmanager
 def react_agent(
-    args: argparse.Namespace, workspace: Workspace, search: SearchClient
+    args: argparse.Namespace, workspace: Workspace, search: SearchClient, save: Save
 ) -> Iterator[CompiledStateGraph]:
     """The ReAct loop: the model calls tools, and bash runs in a container."""
     print("Starting the container...", file=sys.stderr)
@@ -148,13 +150,14 @@ def react_agent(
             openrouter_model(args.model, tools),
             tools,
             with_mode_note(args, system_prompt(args.network)),
+            save,
             args.max_steps,
         )
 
 
 @contextmanager
 def codeact_agent(
-    args: argparse.Namespace, workspace: Workspace, search: SearchClient
+    args: argparse.Namespace, workspace: Workspace, search: SearchClient, save: Save
 ) -> Iterator[CompiledStateGraph]:
     """The CodeAct loop: the model writes code that runs in a container."""
     with docker_code_session(workspace.root, args.image, args.network) as session:
@@ -169,7 +172,7 @@ def codeact_agent(
 
 
 AgentOpener = Callable[
-    [argparse.Namespace, Workspace, SearchClient],
+    [argparse.Namespace, Workspace, SearchClient, Save],
     AbstractContextManager[CompiledStateGraph],
 ]
 AGENT_OPENERS: dict[Mode, AgentOpener] = {
@@ -186,8 +189,12 @@ def open_conversation(
     search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
     modes: list[Mode] = list(AGENT_OPENERS) if args.mode == "auto" else [args.mode]
     with ExitStack() as stack:
+        # First in, so last out: the outputs are cleared after the containers end.
+        store = stack.enter_context(saved_outputs(workspace))
         agents = {
-            mode: stack.enter_context(AGENT_OPENERS[mode](args, workspace, search))
+            mode: stack.enter_context(
+                AGENT_OPENERS[mode](args, workspace, search, store.save)
+            )
             for mode in modes
         }
         router = openrouter_model(args.model) if args.mode == "auto" else None
@@ -205,7 +212,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return START_FAILED_EXIT_CODE
         with open_conversation(args, workspace) as conversation:
             talk(conversation, args.task)
-    except SandboxStartError as error:
+    except (SandboxStartError, OutputsStartError) as error:
         print(f"mini-harness: {error}", file=sys.stderr)
         return START_FAILED_EXIT_CODE
     except KeyboardInterrupt:
