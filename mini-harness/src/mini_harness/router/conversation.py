@@ -47,13 +47,21 @@ class Conversation:
             return Choice(mode)
         return choose_mode(self._router, question, self._last)
 
+    @property
+    def last(self) -> Exchange | None:
+        """The question and answer of the last finished turn, if there was one."""
+        return self._last
+
+    def answer(self, mode: Mode) -> str | None:
+        """What the loop `mode` last replied, or None if the turn did not end on a
+        reply because it was stopped at the step limit."""
+        last = self.agents[mode].get_state(self.config).values["messages"][-1]
+        return last.text.strip() if isinstance(last, AIMessage) else None
+
     def finish(self, mode: Mode, question: str) -> None:
         """Tell the other loops what the loop `mode` was asked and answered."""
-        history = self.agents[mode].get_state(self.config).values["messages"]
-        last = history[-1]
-        # A loop that was stopped at the step limit does not end on a reply.
-        answer = last.text.strip() if isinstance(last, AIMessage) else STOPPED
-        exchange = Exchange(question, answer or NO_REPLY)
+        answer = self.answer(mode)
+        exchange = Exchange(question, STOPPED if answer is None else answer or NO_REPLY)
         for other, agent in self.agents.items():
             if other != mode:
                 agent.update_state(

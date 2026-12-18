@@ -15,13 +15,14 @@ from mini_harness.agent.steps import Save
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.codeact.observation import STOP_SEQUENCE
 from mini_harness.codeact.prompt import code_prompt
+from mini_harness.karen.inspect import Karen
 from mini_harness.model.openrouter import openrouter_model
 from mini_harness.router.choose import Mode
 from mini_harness.router.conversation import OTHER_MODE_NOTE, Conversation
 from mini_harness.sandbox.docker.container import SandboxStartError, docker_sandbox
 from mini_harness.sandbox.docker.session import docker_code_session
-from mini_harness.terminal.chat import chat, run_turn
-from mini_harness.terminal.render import CodePrinter
+from mini_harness.terminal.chat import Workbench, chat, run_turn
+from mini_harness.terminal.render import CodePrinter, KarenPrinter
 from mini_harness.tools.registry import ToolContext, build_tools
 from mini_harness.tools.web_search.tool import SearchClient
 from mini_harness.workspace.outputs import OutputsStartError, saved_outputs
@@ -30,6 +31,10 @@ from mini_harness.workspace.paths import Workspace, find_git, has_git_part
 API_KEY_VARIABLE = "OPENROUTER_API_KEY"
 SEARCH_KEY_VARIABLE = "TAVILY_API_KEY"
 MODEL_VARIABLE = "MODEL"
+KAREN_MODEL_VARIABLE = "KAREN_MODEL"
+# From another company than the usual working models, so she is not fooled by the
+# same mistakes.
+DEFAULT_KAREN_MODEL = "qwen/qwen4-35b-a3b"
 CTRL_C_EXIT_CODE = 130
 START_FAILED_EXIT_CODE = 1
 GIT_FOUND = """\
@@ -72,6 +77,12 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--model",
         default=os.environ.get(MODEL_VARIABLE),
         help=f"OpenRouter model id (default: ${MODEL_VARIABLE})",
+    )
+    parser.add_argument(
+        "--karen-model",
+        default=os.environ.get(KAREN_MODEL_VARIABLE, "").strip() or DEFAULT_KAREN_MODEL,
+        help="OpenRouter model id of Karen, who inspects the work after a message "
+        f"that changed files (default: ${KAREN_MODEL_VARIABLE}, else %(default)s)",
     )
     parser.add_argument(
         "--max-steps",
@@ -125,12 +136,12 @@ def git_problem(workspace: Workspace) -> str | None:
     return None if git is None else GIT_FOUND.format(git=git)
 
 
-def talk(conversation: Conversation, task: str | None) -> None:
+def talk(conversation: Conversation, task: str | None, work: Workbench) -> None:
     """Run the one task if there is one, otherwise chat."""
     if task is not None:
-        run_turn(conversation, task)
+        run_turn(conversation, task, work)
     else:
-        chat(conversation)
+        chat(conversation, work)
 
 
 def with_mode_note(args: argparse.Namespace, prompt: str) -> str:
@@ -182,12 +193,30 @@ AGENT_OPENERS: dict[Mode, AgentOpener] = {
 }
 
 
+def karen_workbench(
+    args: argparse.Namespace, workspace: Workspace, search: SearchClient
+) -> Workbench:
+    """Karen with her own model, and the printer that shows her verdicts.
+
+    Her container starts only when she inspects something.
+    """
+    printer = KarenPrinter()
+    karen = Karen(
+        workspace.root,
+        args.image,
+        args.network,
+        openrouter_model(args.karen_model, stop=[STOP_SEQUENCE]),
+        search,
+        printer,
+    )
+    return Workbench(workspace.root, karen, printer)
+
+
 @contextmanager
 def open_conversation(
-    args: argparse.Namespace, workspace: Workspace
+    args: argparse.Namespace, workspace: Workspace, search: SearchClient
 ) -> Iterator[Conversation]:
     """Start the loops the mode needs. In auto, a router model picks one per message."""
-    search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
     modes: list[Mode] = list(AGENT_OPENERS) if args.mode == "auto" else [args.mode]
     with ExitStack() as stack:
         # First in, so last out: the outputs are cleared after the containers end.
@@ -211,8 +240,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if problem := git_problem(workspace):
             print(problem, file=sys.stderr)
             return START_FAILED_EXIT_CODE
-        with open_conversation(args, workspace) as conversation:
-            talk(conversation, args.task)
+        search: SearchClient = TavilyClient(api_key=os.environ[SEARCH_KEY_VARIABLE])
+        with open_conversation(args, workspace, search) as conversation:
+            talk(conversation, args.task, karen_workbench(args, workspace, search))
     except (SandboxStartError, OutputsStartError) as error:
         print(f"mini-harness: {error}", file=sys.stderr)
         return START_FAILED_EXIT_CODE

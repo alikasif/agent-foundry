@@ -4,8 +4,17 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
 
+from mini_harness.karen.changes import Change
+from mini_harness.karen.inspect import Inspection
+from mini_harness.karen.report import Item, Report
 from mini_harness.sandbox.base import CodeResult
-from mini_harness.terminal.render import CodePrinter, Renderer, TokenPrinter, one_line
+from mini_harness.terminal.render import (
+    CodePrinter,
+    KarenPrinter,
+    Renderer,
+    TokenPrinter,
+    one_line,
+)
 from tests.fakes import call_tools
 
 
@@ -475,3 +484,171 @@ def test_reasoning_that_arrives_after_text_does_not_print_thinking_again(
     renderer.model_done(AIMessage("Hello world"))
 
     assert capsys.readouterr().out == "thinking...\nHello world\n"
+
+
+# --- Karen ---
+
+
+def item(status: str, requirement: str = "does it", evidence: str = "saw it") -> Item:
+    return Item.model_validate(
+        {"requirement": requirement, "status": status, "evidence": evidence}
+    )
+
+
+def changes(count: int) -> list[Change]:
+    return [Change(f"f{number}.txt", "added", None) for number in range(count)]
+
+
+def test_it_says_how_many_files_she_is_checking(capsys: pytest.CaptureFixture[str]):
+    KarenPrinter().checking(changes(2))
+
+    assert capsys.readouterr().out == "[karen] checking 2 changed files\n"
+
+
+def test_one_file_is_not_plural(capsys: pytest.CaptureFixture[str]):
+    KarenPrinter().checking(changes(1))
+
+    assert capsys.readouterr().out == "[karen] checking 1 changed file\n"
+
+
+def test_a_go_says_how_many_points_were_proven_and_her_tokens(
+    capsys: pytest.CaptureFixture[str],
+):
+    report = Report(items=[item("proven"), item("proven")])
+
+    KarenPrinter().judged(Inspection(report, 12_614, 2_735))
+
+    assert capsys.readouterr().out == (
+        "[karen] go: 2 of 2 points proven\nkaren tokens: 12,614 in / 2,735 out\n"
+    )
+
+
+def test_one_point_is_not_plural(capsys: pytest.CaptureFixture[str]):
+    KarenPrinter().judged(Inspection(Report(items=[item("proven")]), 1, 1))
+
+    assert "[karen] go: 1 of 1 point proven\n" in capsys.readouterr().out
+
+
+def test_a_no_lists_each_point_that_failed_with_its_evidence(
+    capsys: pytest.CaptureFixture[str],
+):
+    report = Report(
+        items=[
+            item("proven"),
+            item("contradicted", "punctuation removed", "slugify('A, b!') -> 'a,-b!'"),
+            item("not_proven", "tests would catch it", "could not run them"),
+        ]
+    )
+
+    KarenPrinter().judged(Inspection(report, 10, 5))
+
+    assert capsys.readouterr().out == (
+        "[karen] no: 2 of 3 points failed\n"
+        "        contradicted: punctuation removed | slugify('A, b!') -> 'a,-b!'\n"
+        "        not proven: tests would catch it | could not run them\n"
+        "karen tokens: 10 in / 5 out\n"
+    )
+
+
+def test_a_proven_point_with_no_evidence_is_shown_as_failed(
+    capsys: pytest.CaptureFixture[str],
+):
+    report = Report(items=[item("proven", "it works", "  ")])
+
+    KarenPrinter().judged(Inspection(report, 1, 1))
+
+    out = capsys.readouterr().out
+    assert "[karen] no: 1 of 1 point failed\n" in out
+    assert "        no evidence: it works\n" in out
+
+
+def test_a_report_with_no_points_is_a_no(capsys: pytest.CaptureFixture[str]):
+    KarenPrinter().judged(Inspection(Report(items=[]), 1, 1))
+
+    assert capsys.readouterr().out.startswith("[karen] no: she listed no points\n")
+
+
+def test_unrequested_changes_are_shown_under_a_go_and_do_not_change_it(
+    capsys: pytest.CaptureFixture[str],
+):
+    report = Report(items=[item("proven")], unrequested=["also made notes.txt"])
+
+    KarenPrinter().judged(Inspection(report, 1, 1))
+
+    assert capsys.readouterr().out.startswith(
+        "[karen] go: 1 of 1 point proven\n        unrequested: also made notes.txt\n"
+    )
+
+
+def test_no_usable_report_says_the_work_was_not_checked(
+    capsys: pytest.CaptureFixture[str],
+):
+    KarenPrinter().judged(Inspection(None, 40, 8))
+
+    assert capsys.readouterr().out == (
+        "[karen] not checked: she gave no usable report\nkaren tokens: 40 in / 8 out\n"
+    )
+
+
+def test_no_tokens_line_when_her_model_reported_none(
+    capsys: pytest.CaptureFixture[str],
+):
+    KarenPrinter().judged(Inspection(Report(items=[item("proven")]), 0, 0))
+
+    assert "tokens" not in capsys.readouterr().out
+
+
+def test_a_turn_that_ended_without_an_answer_is_not_checked(
+    capsys: pytest.CaptureFixture[str],
+):
+    KarenPrinter().not_checked("the turn ended without an answer")
+
+    assert capsys.readouterr().out == (
+        "[karen] not checked: the turn ended without an answer\n"
+    )
+
+
+def test_every_search_she_makes_is_shown(capsys: pytest.CaptureFixture[str]):
+    KarenPrinter().searched("slugify rules")
+
+    assert capsys.readouterr().out == "[karen] search: slugify rules\n"
+
+
+def test_what_she_runs_is_not_shown(capsys: pytest.CaptureFixture[str]):
+    printer = KarenPrinter()
+
+    printer.started("python", "print(1)")
+    printer.refused("a reason")
+    printer.answered("an answer")
+
+    assert capsys.readouterr().out == ""
+
+
+def test_her_words_and_queries_cannot_carry_terminal_commands_or_extra_lines(
+    capsys: pytest.CaptureFixture[str],
+):
+    nasty = "\x1b[2K\rsaid\nmore \u202etext"
+    report = Report(items=[item("contradicted", nasty, nasty)], unrequested=[nasty])
+    printer = KarenPrinter()
+
+    printer.judged(Inspection(report, 1, 1))
+    printer.searched(nasty)
+
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert "\r" not in out
+    assert "\u202e" not in out
+    assert all(
+        line.startswith(("[karen]", "        ", "karen tokens"))
+        for line in out.splitlines()
+    )
+
+
+def test_a_long_finding_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
+    report = Report(items=[item("contradicted", "x" * 1_000, "y" * 1_000)])
+
+    KarenPrinter().judged(Inspection(report, 1, 1))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 3
+    assert len(lines[1]) < 250
