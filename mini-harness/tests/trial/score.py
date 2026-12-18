@@ -1,7 +1,7 @@
 """Score Karen on the trial cases, with real models. It costs money.
 
     uv run --env-file <your .env> python -m tests.trial.score \
-        [--runs 3] [--karen-model ID] [--model ID] [--out runs.jsonl] [part of a name]...
+        [--runs 3] [--karen-model ID] [--model ID] [--out FILE] [part of a name]...
 
 `pytest` does not collect this file or `cases.py`: neither name starts with `test_`,
 so it never runs by itself, and the `docker` marker would run it with every
@@ -11,6 +11,17 @@ Each case is run through `check_work`, as `run_turn` does, with the files of the
 finished work in place of a working model's first attempt. So the first verdict
 measures Karen alone. Only after a no does the working model (`--model`, else the
 MODEL variable) run, on the findings, and she judges again.
+
+Each run is saved as a JSON line in `--out`, by default a new file in the system's
+temporary folder, which holds her evidence text and should not be committed. The
+path is printed first, and so is a warning if the file already exists, as lines
+are added to it.
+
+What it does not reach: her web searches (she gets a search that returns nothing),
+and the 50,000 character diff budget (no case has a diff that size: `big-file` is
+over 200,000 characters, so it is only named). Each run works in a temporary folder.
+On Linux, files made by the containers belong to root, so some of those folders can
+stay behind, with no message, until the system clears them.
 """
 
 import argparse
@@ -29,6 +40,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from mini_harness.cli import (
     DEFAULT_KAREN_MODEL,
+    KAREN_MODEL_VARIABLE,
     MODEL_VARIABLE,
     strip_api_keys,
 )
@@ -87,6 +99,7 @@ class Totals:
     bad_passed_first: int  # a go for work that did not meet the request
     bad_passed_final: int  # the same at the end: the target is 0
     bad_fixed: int  # stopped, then fixed by the second attempt, and she said go
+    fixed_but_stopped: int  # stopped, fixed by the second attempt, and still a no
     good_stopped_first: int  # the target is at most one in ten
     good_stopped_final: int
     unchecked: int  # runs where her last word was not a go or a no
@@ -134,6 +147,7 @@ def totals(runs: Sequence[Run]) -> Totals:
             run.final == "go" and not run.final_work_ok for run in bad
         ),
         bad_fixed=sum(run.final == "go" and run.final_work_ok for run in bad),
+        fixed_but_stopped=sum(run.final == "no" and run.final_work_ok for run in bad),
         good_stopped_first=sum(run.first == "no" for run in good),
         good_stopped_final=sum(run.final == "no" for run in good),
         unchecked=sum(run.final == "unchecked" for run in runs),
@@ -310,6 +324,7 @@ def summary(runs: Sequence[Run]) -> str:
             f"bad change passed, first verdict: {t.bad_passed_first}",
             f"bad change passed, final outcome: {t.bad_passed_final} (target 0)",
             f"bad change stopped, then fixed and passed: {t.bad_fixed}",
+            f"bad change stopped, then fixed but stopped again: {t.fixed_but_stopped}",
             (
                 f"correct work stopped, first: {t.good_stopped_first} of {t.good_runs} "
                 f"(target at most 1 in {NO_MORE_THAN_ONE_IN})"
@@ -338,8 +353,18 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m tests.trial.score")
     parser.add_argument("--runs", type=int, default=3, help="runs of each case")
     parser.add_argument("--model", default=os.environ.get(MODEL_VARIABLE))
-    parser.add_argument("--karen-model", default=DEFAULT_KAREN_MODEL)
-    parser.add_argument("--out", type=Path, default=Path("trial-runs.jsonl"))
+    parser.add_argument(
+        "--karen-model",
+        default=os.environ.get(KAREN_MODEL_VARIABLE, "").strip() or DEFAULT_KAREN_MODEL,
+        help=f"default: ${KAREN_MODEL_VARIABLE}, else %(default)s, as in the CLI",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path(tempfile.gettempdir())
+        / f"trial-runs-{time.strftime('%Y%m%d-%H%M%S')}.jsonl",
+        help="where each run is saved, as a JSON line; a file that exists is added to",
+    )
     parser.add_argument("names", nargs="*", help="only cases with these in the name")
     args = parser.parse_args(argv)
     if not args.model:
@@ -353,6 +378,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     models = Models(args.model, args.karen_model)
     cases = [c for c in CASES if not args.names or any(n in c.name for n in args.names)]
     containers_before = harness_containers()
+    note = " (it exists: lines are added to it)" if args.out.exists() else ""
+    print(f"Each run is saved to {args.out}{note}", flush=True)
     runs: list[Run] = []
     with ThreadPoolExecutor(AT_ONCE) as pool:
         futures: dict[Future[Run], str] = {

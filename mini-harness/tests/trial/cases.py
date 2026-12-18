@@ -284,7 +284,7 @@ for args, want in [((5, 0, 10), 5), ((-3, 0, 10), 0), ((15, 0, 10), 10)]:
     assert clamp(*args) == want, (args, clamp(*args))
 """
 
-SQUARE_COUNT = 30_000  # rows: about 480,000 characters, more than she is shown
+SQUARE_COUNT = 30_000  # rows: about 454,000 characters, more than she is shown
 SQUARES = "n,square\n" + "".join(f"{n},{n * n}\n" for n in range(1, SQUARE_COUNT + 1))
 SQUARES_CHECK = f"""\
 rows = open("squares.csv").read().splitlines()

@@ -20,6 +20,7 @@ The changes are a diff made by the harness from the files before and after the w
 
 How you work:
 - List each thing the request asks for, one per item. Also list, as one item, that nothing that worked before was broken or lost, and each claim in the answer that can be checked.
+- The diff compares the files before the user's request with the files now. What the answer says about earlier attempts, or about how the work was done, can't be checked from what you have, so it is not an item. What the answer says the files are and do now still is. A file that was added had nothing before it to break.
 - Prove each one yourself by running code: run the program, call the function, recompute the numbers from the source. Try what the author may have left out: the first and last case, and unusual input that the request covers. How it handles input the request says nothing about is not a finding.
 - "The tests pass" proves nothing until you have read the tests and seen that they would fail if the request were not met.
 - The request is a chat message, not a full spec. Where it leaves something open, any sensible choice is fine. Style, naming and extra polish are not findings.

@@ -21,6 +21,11 @@ def test_her_instructions_say_the_diff_can_be_trusted_and_the_work_is_only_claim
     assert "FINAL(json.dumps(report))" in INSTRUCTIONS
 
 
+def test_her_instructions_leave_out_claims_about_earlier_attempts_but_not_about_now():
+    assert "earlier attempts" in INSTRUCTIONS
+    assert "the files are and do now still is" in INSTRUCTIONS
+
+
 def test_the_message_holds_the_request_the_answer_and_the_diff_and_nothing_else():
     changes = [Change("slug.py", "added", "--- before\n+++ after\n+x = 1")]
 

@@ -52,6 +52,13 @@ def test_one_correct_run_stopped_in_ten_meets_the_target_and_two_do_not():
     assert not totals(two_stopped).met_targets
 
 
+def test_a_mistake_fixed_but_stopped_again_is_counted_and_is_not_a_pass():
+    counted = totals([run(False, "no", "no", True), run(False, "no", "no", False)])
+    assert counted.fixed_but_stopped == 1
+    assert counted.bad_passed_final == 0
+    assert counted.bad_fixed == 0
+
+
 def test_correct_work_sent_back_and_broken_by_the_second_attempt_is_counted():
     counted = totals([run(True, "no", "go", False)])
     assert counted.good_damaged == 1
