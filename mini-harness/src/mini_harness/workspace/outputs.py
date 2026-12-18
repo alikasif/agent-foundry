@@ -1,7 +1,7 @@
 import shutil
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from mini_harness.workspace.paths import Workspace
@@ -29,7 +29,9 @@ class OutputStore:
 
         The text must be valid UTF-8 (no lone surrogates). Raises OSError when it
         cannot be saved: a full disk, no permission, a file already there, or a
-        link on the way, which code in the container could have made.
+        link on the way, which code in the container could have made. A link
+        swapped in after that check on Linux can still get a file written outside
+        the workspace (see README, "Long results").
         """
         # Counted before the attempt, so one planted file cannot block every save.
         self._count += 1
@@ -67,10 +69,12 @@ def clear_outputs(workspace: Workspace) -> None:
     """Delete the outputs folder, then `.mini-harness` if that leaves it empty.
 
     Nothing else in `.mini-harness` is touched. Raises OSError, and removes nothing,
-    if a link is on the way. Links inside the outputs are removed, not followed.
+    if a link is on the way when checked. Links inside the outputs are removed, not
+    followed. A link swapped in after the check on Linux can still get a file
+    deleted outside the workspace (see README, "Long results").
     """
     outputs = real_path(workspace, OUTPUTS)
-    if outputs.exists():
+    with suppress(FileNotFoundError):
         shutil.rmtree(outputs)
     folder = outputs.parent
     if folder.is_dir() and not any(folder.iterdir()):
@@ -82,7 +86,9 @@ def real_path(workspace: Workspace, path: str) -> Path:
 
     `resolve` follows links, and refuses ones that lead outside the workspace.
     One that leads to another place inside it would still redirect what is written
-    or deleted, so the real location must be the path itself.
+    or deleted, so the real location must be the path itself. This is a check, not
+    a lock: the caller uses the path afterwards, and a link swapped in between can
+    still be followed.
     """
     resolved = workspace.resolve(path)
     if resolved != workspace.root / path:

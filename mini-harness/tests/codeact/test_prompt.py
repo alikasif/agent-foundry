@@ -33,6 +33,14 @@ def test_prompt_says_bash_and_awk_start_fresh_and_bash_jobs_are_stopped():
     assert "bash background jobs are stopped" in prompt
 
 
+def test_prompt_says_output_over_the_container_limit_loses_its_middle():
+    prompt = code_prompt(network=False)
+
+    assert "over 200,000 characters per stream loses its middle" in prompt
+    assert "even in the saved file" in prompt
+    assert "write to a file itself" in prompt
+
+
 def test_prompt_says_how_awk_gets_its_input():
     prompt = code_prompt(network=False)
 

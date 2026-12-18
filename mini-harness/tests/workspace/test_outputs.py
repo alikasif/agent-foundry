@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -247,6 +248,29 @@ def test_a_file_in_place_of_the_outputs_folder_is_a_start_error(tmp_path: Path):
         pytest.fail("the body must not run")
 
     assert (workspace.root / OUTPUTS).read_text() == "not a folder"
+
+
+@pytest.mark.parametrize("folder", [".mini-harness", OUTPUTS])
+def test_a_link_to_itself_at_start_up_is_a_start_error(tmp_path: Path, folder: str):
+    workspace = workspace_in(tmp_path)
+    (workspace.root / folder).parent.mkdir(parents=True, exist_ok=True)
+    link_file(workspace.root / folder, workspace.root / folder)
+
+    with pytest.raises(OutputsStartError), saved_outputs(workspace):
+        pytest.fail("the body must not run")
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows reports a path under a file as missing"
+)
+def test_a_file_in_place_of_the_mini_harness_folder_is_a_start_error(tmp_path: Path):
+    workspace = workspace_in(tmp_path)
+    (workspace.root / ".mini-harness").write_text("not a folder")
+
+    with pytest.raises(OutputsStartError), saved_outputs(workspace):
+        pytest.fail("the body must not run")
+
+    assert (workspace.root / ".mini-harness").read_text() == "not a folder"
 
 
 def replace_outputs_with_a_link(workspace: Workspace, outside: Path) -> None:

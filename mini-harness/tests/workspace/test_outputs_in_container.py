@@ -75,7 +75,7 @@ def test_what_a_code_block_printed_is_saved_whole_and_both_other_readers_get_it(
     message = observation([result], OutputStore(workspace).save)
 
     path = ".mini-harness/outputs/1.txt"
-    assert f"the full text is in {path}" in message.text
+    assert f"saved in {path}" in message.text
     with docker_sandbox(tmp_path, IMAGE, network=False) as sandbox:
         assert sandbox.run(f"cat {path}", TIMEOUT).output == result.stdout
     read_file = {tool.name: tool for tool in filesystem_tools(workspace)}["read_file"]

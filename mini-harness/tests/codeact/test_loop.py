@@ -898,7 +898,7 @@ def test_a_long_part_of_a_result_is_saved_whole_and_the_model_is_told_the_file()
 
     assert save.texts == [stdout]
     [seen] = observations(state)
-    assert "the full text is in saved/1.txt" in seen
+    assert "saved in saved/1.txt" in seen
     assert "<stderr>warning\n</stderr>" in seen
 
 
@@ -914,7 +914,7 @@ def test_a_long_answer_is_saved_whole_and_the_stored_answer_names_the_file():
 
     assert save.texts == [long_answer]
     assert ("answered", long_answer) in progress.events
-    assert "the full text is in saved/1.txt" in state["messages"][-1].content
+    assert "saved in saved/1.txt" in state["messages"][-1].content
 
 
 def test_when_saving_fails_a_long_answer_is_cut_as_before():
@@ -932,7 +932,7 @@ def test_when_saving_fails_a_long_answer_is_cut_as_before():
     assert stored.startswith("Haaa")
     assert stored.endswith("aaT")
     assert "10,002 characters cut]" in stored
-    assert "the full text is in" not in stored
+    assert "saved in" not in stored
 
 
 def test_the_react_file_tool_can_read_what_the_code_loop_saved(tmp_path: Path):
@@ -954,7 +954,7 @@ def test_the_react_file_tool_can_read_what_the_code_loop_saved(tmp_path: Path):
 
     [seen] = observations(state)
     path = ".mini-harness/outputs/1.txt"
-    assert f"the full text is in {path}" in seen
+    assert f"saved in {path}" in seen
     assert read_file.invoke({"path": path, "start_line": 2_500, "max_lines": 1}) == (
         "row 2500\n[lines 2,500 to 2,500 of 5,000; go on with start_line=2501]"
     )

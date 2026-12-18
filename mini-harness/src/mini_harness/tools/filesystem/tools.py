@@ -11,7 +11,8 @@ from mini_harness.workspace.paths import Workspace
 # The most a part of a file may hold, note included. It is the limit the agent
 # puts on every result, so a part is never saved again.
 PART_LIMIT = 20_000
-NOTE_ROOM = 200  # characters kept free for the note at the end of a part
+# What a part's lines may hold: the rest is kept free for the note at its end.
+LINES_ROOM = PART_LIMIT - 200
 
 
 def filesystem_tools(workspace: Workspace) -> list[BaseTool]:
@@ -45,6 +46,8 @@ def filesystem_tools(workspace: Workspace) -> list[BaseTool]:
             # Encode before touching the file, so text that can't be encoded fails
             # while the old file is still intact.
             data = text.encode("utf-8")
+            # resolve checks the path, then it is used again: a link swapped in
+            # between can still be followed on Linux (README, "Long results").
             target = workspace.resolve(path)
             refuse_folder(target, path)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -79,21 +82,22 @@ def read_part(text: str, start_line: int, max_lines: int | None) -> str:
     """
     if start_line == 1 and max_lines is None and len(text) <= PART_LIMIT:
         return text
-    lines = io.StringIO(text).readlines()  # only "\n" ends a line, as in bash
+    # read_file has already turned a lone "\r" into "\n", so it ends a line here
+    # (bash does not count it). Other separators, like "\x0c", do not.
+    lines = io.StringIO(text).readlines() or [""]  # an empty file has one empty line
     total = len(lines)
-    if start_line > max(total, 1):  # line 1 of an empty file is simply empty
+    if start_line > total:
         raise ToolError(
             f"start_line {start_line:,} is past the end; the file has {total:,} lines"
         )
     first = start_line - 1
     last = total if max_lines is None else min(total, first + max_lines)
-    room = PART_LIMIT - NOTE_ROOM
     end, size = first, 0
-    while end < last and size + len(lines[end]) <= room:
+    while end < last and size + len(lines[end]) <= LINES_ROOM:
         size += len(lines[end])
         end += 1
-    if end == first < last:
-        return cut_line(lines[first].rstrip("\n"), start_line, total, room)
+    if end == first:
+        return cut_line(lines[first].rstrip("\n"), start_line, total)
     part = "".join(lines[first:end])
     if end == total:
         return part
@@ -101,12 +105,12 @@ def read_part(text: str, start_line: int, max_lines: int | None) -> str:
     return f"{part}[{shown}; go on with start_line={end + 1}]"
 
 
-def cut_line(line: str, number: int, total: int, room: int) -> str:
+def cut_line(line: str, number: int, total: int) -> str:
     """The start of a line too long to show, and a note that points to bash."""
     note = (
-        f"line {number:,} has {len(line):,} characters, so only the first {room:,} "
-        "are shown; use bash to see the rest"
+        f"line {number:,} has {len(line):,} characters, "
+        f"so only the first {LINES_ROOM:,} are shown; use bash to see the rest"
     )
     if number < total:
         note += f"; go on with start_line={number + 1}"
-    return f"{line[:room]}\n[{note}]"
+    return f"{line[:LINES_ROOM]}\n[{note}]"

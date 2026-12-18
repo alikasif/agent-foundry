@@ -151,10 +151,10 @@ different: the model can't fix it, so the session ends with the error.
 ## Long results
 
 A long result is not lost. The model is shown its start and its end, and the
-whole text is saved to a file in the workspace:
+text is saved to a file in the workspace:
 
 ```
-... [48,210 characters cut; the full text is in .mini-harness/outputs/3.txt] ...
+... [48,210 characters cut; saved in .mini-harness/outputs/3.txt] ...
 ```
 
 - **When.** A ReAct tool result over 20,000 characters, a CodeAct answer over
@@ -175,9 +175,16 @@ whole text is saved to a file in the workspace:
 - **Where, and when it is deleted.** In `.mini-harness/outputs/`, which is
   deleted when the program exits and at start-up (a crash can leave files
   behind). `.mini-harness/` goes too if that leaves it empty; anything else in it
-  stays. Links are never followed: if `.mini-harness` or `outputs` is a link, or
+  stays. Links are refused: if `.mini-harness` or `outputs` is a link, or
   something else that stops it being cleared, the program does not start and says
-  why. If clearing fails at exit, it prints a warning and exits as usual.
+  why. If clearing fails at exit, it prints a warning and exits as usual. Files
+  the container made there can block the next start, and on Linux removing them
+  may need `sudo`.
+- **A gap on Linux.** The check for a link and the write or delete that follows
+  are two steps. Hostile code in the container that swaps in a link at the right
+  moment can still get a numbered file written, or a file deleted, outside the
+  workspace. `write_file` has the same gap. It needs code that keeps running
+  after its block, or a container that outlives the program.
 - **If saving fails** (full disk, no permission, a file or link in the way), the
   result is cut as before, with no path.
 
@@ -192,8 +199,8 @@ The model writes a fenced block whose first line is ` ```python run `,
 - **Several blocks in one reply** run in order. Their results go back to the
   model in one message.
 - **What the model sees** is the `stdout`, `stderr` and exception of each block,
-  each cut to 4,000 characters (the start and the end are kept, and the whole
-  text is saved: see Long results).
+  each cut to 4,000 characters (the start and the end are kept, and the text
+  is saved: see Long results).
 - **Variables.** Python keeps its variables, imports and functions between blocks
   and between your messages, until the session is restarted or the program ends.
   bash and awk start fresh each time; files in `/workspace` stay. Code starts in

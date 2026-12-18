@@ -107,7 +107,7 @@ def test_each_long_part_is_saved_whole_on_its_own_and_named_in_its_own_tag():
     for part, number in (("stdout", 1), ("stderr", 2), ("exception", 3)):
         tag = re.search(f"<{part}>(.*)</{part}>", text, re.DOTALL)
         assert tag
-        assert f"the full text is in saved/{number}.txt" in tag.group(1)
+        assert f"saved in saved/{number}.txt" in tag.group(1)
 
 
 def test_a_part_that_fits_is_not_saved_and_the_others_still_are():
@@ -143,7 +143,7 @@ def test_when_saving_fails_the_part_is_cut_as_before_without_a_path():
     assert "<stdout>H" in text
     assert "T</stdout>" in text
     assert "6,002 characters cut] ..." in text
-    assert "the full text is in" not in text
+    assert "saved in" not in text
 
 
 def test_the_saved_text_is_the_cleaned_text_the_model_is_shown():

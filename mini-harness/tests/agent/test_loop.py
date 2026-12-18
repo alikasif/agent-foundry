@@ -11,7 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 from mini_harness.agent.graph import build_agent
-from mini_harness.agent.steps import cut, shorten
+from mini_harness.agent.steps import RESULT_LIMIT, cut, shorten
 from mini_harness.tools.errors import ToolError
 from mini_harness.tools.filesystem.tools import filesystem_tools
 from mini_harness.workspace.outputs import OutputStore
@@ -554,6 +554,13 @@ def test_shorten_cuts_the_middle_and_says_so():
     assert "160 characters cut" in short
 
 
+def test_shorten_names_the_file_when_it_is_given_one():
+    short = shorten("A" * 100 + "B" * 100, 40, "saved/1.txt")
+
+    assert "[160 characters cut; saved in saved/1.txt]" in short
+    assert "full text" not in short
+
+
 # --- long results are saved ---
 
 FLOOD = "start" + "x" * 50_000 + "end"
@@ -570,7 +577,7 @@ def test_a_long_result_is_saved_whole_and_the_message_names_the_file():
     assert save.texts == [FLOOD]
     assert result.text == (
         f"{FLOOD[:10_000]}\n"
-        "... [30,008 characters cut; the full text is in saved/1.txt] ...\n"
+        "... [30,008 characters cut; saved in saved/1.txt] ...\n"
         f"{FLOOD[-10_000:]}"
     )
 
@@ -619,8 +626,8 @@ def test_when_saving_fails_the_result_is_cut_as_before_without_a_path():
     state = ask(agent, "go")
 
     [result] = tool_results(state)
-    assert result.text == shorten(FLOOD)
-    assert "the full text is in" not in result.text
+    assert result.text == shorten(FLOOD, RESULT_LIMIT)
+    assert "saved in" not in result.text
 
 
 def test_an_error_result_that_is_long_is_saved_too():
@@ -670,9 +677,7 @@ def test_cut_keeps_both_ends_and_names_the_file():
     result = cut(text, 40, save)
 
     assert result == (
-        "A" * 20
-        + "\n... [160 characters cut; the full text is in saved/1.txt] ...\n"
-        + "B" * 20
+        "A" * 20 + "\n... [160 characters cut; saved in saved/1.txt] ...\n" + "B" * 20
     )
     assert save.texts == [text]
 
@@ -697,7 +702,7 @@ def test_the_model_can_read_a_saved_result_in_parts_without_running_it_again(
     state = ask(agent, "go")
 
     first, second = tool_results(state)
-    assert f"the full text is in {path}" in first.text
+    assert f"saved in {path}" in first.text
     assert second.text == (
         "line 5000\nline 5001\n"
         "[lines 5,000 to 5,001 of 10,000; go on with start_line=5002]"

@@ -1150,7 +1150,7 @@ def test_a_long_result_is_saved_while_the_agent_runs_and_removed_at_exit(
 
     assert code == 0
     assert model.contents == [None, f"exit code: 0\n{long_output}"]
-    assert f"the full text is in {SAVED}" in model.received[1][-1].text
+    assert f"saved in {SAVED}" in model.received[1][-1].text
     assert list(tmp_path.iterdir()) == []
 
 
@@ -1171,7 +1171,7 @@ def test_code_output_is_saved_while_the_agent_runs_and_removed_at_exit(
 
     assert code == 0
     assert model.contents == [None, long_output]
-    assert f"the full text is in {SAVED}" in model.received[1][-1].text
+    assert f"saved in {SAVED}" in model.received[1][-1].text
     assert list(tmp_path.iterdir()) == []
 
 
@@ -1200,9 +1200,7 @@ def test_in_auto_both_loops_share_one_numbering_and_each_can_read_the_others_fil
     cli.main(["--workspace", str(tmp_path), "--model", "m"])
 
     assert models.code.contents[0] == f"exit code: 0\n{long_output}"
-    assert "the full text is in .mini-harness/outputs/2.txt" in (
-        models.code.received[1][-1].text
-    )
+    assert "saved in .mini-harness/outputs/2.txt" in (models.code.received[1][-1].text)
     assert list(tmp_path.iterdir()) == []
 
 

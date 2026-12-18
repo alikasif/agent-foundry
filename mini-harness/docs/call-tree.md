@@ -21,8 +21,8 @@ main                            cli.py:205
 │     ├─ is_git_name            workspace/paths.py:47
 │     └─ is_link                workspace/paths.py:72
 ├─ open_conversation            cli.py:186   an OutputsStartError here means exit 1
-│  ├─ saved_outputs             workspace/outputs.py:45   see part 9
-│  │  ├─ clear_outputs          workspace/outputs.py:66   leftovers of a crash
+│  ├─ saved_outputs             workspace/outputs.py:47   see part 9
+│  │  ├─ clear_outputs          workspace/outputs.py:68   leftovers of a crash
 │  │  └─ OutputStore            workspace/outputs.py:17   its save goes to both loops
 │  ├─ AGENT_OPENERS             cli.py:179   --mode auto opens both, else one
 │  ├─ react_agent               cli.py:142   (the "react" opener)
@@ -31,7 +31,7 @@ main                            cli.py:205
 │  │  │  └─ running_container   sandbox/docker/container.py:89
 │  │  │     └─ start_container  sandbox/docker/container.py:124
 │  │  ├─ build_tools            tools/registry.py:22
-│  │  │  ├─ filesystem_tools    tools/filesystem/tools.py:17
+│  │  │  ├─ filesystem_tools    tools/filesystem/tools.py:18
 │  │  │  ├─ edit_file_tool      tools/file_edit/tool.py:7
 │  │  │  ├─ bash_tool           tools/bash/tool.py:10
 │  │  │  └─ web_search_tool     tools/web_search/tool.py:28
@@ -127,11 +127,11 @@ tool_step                          agent/steps.py:86
 ## 5. Inside each tool
 
 ```
-read_file               tools/filesystem/tools.py:19
-└─ read_part            tools/filesystem/tools.py:74   whole lines from start_line
-   └─ cut_line          tools/filesystem/tools.py:104   a line too long to show
-write_file              tools/filesystem/tools.py:37
-list_files              tools/filesystem/tools.py:55
+read_file               tools/filesystem/tools.py:20
+└─ read_part            tools/filesystem/tools.py:77   whole lines from start_line
+   └─ cut_line          tools/filesystem/tools.py:108   a line too long to show
+write_file              tools/filesystem/tools.py:38
+list_files              tools/filesystem/tools.py:58
 edit_file               tools/file_edit/tool.py:9
 ├─ file_errors          tools/errors.py:11   file failure -> ToolError
 ├─ Workspace.resolve    workspace/paths.py:19   refuses outside paths and .git
@@ -155,8 +155,8 @@ web_search              tools/web_search/tool.py:30
 ```
 agent.stream                              LangGraph runs the graph from build_code_agent
 ├─ model_step                             agent/steps.py:42   the same step as ReAct, no tools
-├─ after_model                            codeact/steps.py:137   blocks to run? else end
-│  └─ blocks_to_run                       codeact/steps.py:78
+├─ after_model                            codeact/steps.py:132   blocks to run? else end
+│  └─ blocks_to_run                       codeact/steps.py:73
 │     ├─ find_blocks                      codeact/blocks.py:53
 │     │  ├─ split_lines                   codeact/blocks.py:87
 │     │  ├─ fenced_blocks                 codeact/blocks.py:92   stops at an invented <execution>
@@ -165,15 +165,15 @@ agent.stream                              LangGraph runs the graph from build_co
 │     │  │  └─ closes                     codeact/blocks.py:135
 │     │  └─ block_from                    codeact/blocks.py:150   only fences marked run
 │     │     └─ read_options               codeact/blocks.py:162   timeout=N
-│     └─ refused_reply                    codeact/steps.py:91   no block: an empty reply, or a forgotten run
-│        ├─ out_of_steps                  codeact/steps.py:152
+│     └─ refused_reply                    codeact/steps.py:86   no block: an empty reply, or a forgotten run
+│        ├─ out_of_steps                  codeact/steps.py:147
 │        ├─ is_empty                      codeact/blocks.py:64
 │        └─ unmarked_ending               codeact/blocks.py:70
 │           └─ unmarked                   codeact/blocks.py:108
-├─ code_step                              codeact/steps.py:49
+├─ code_step                              codeact/steps.py:44
 │  ├─ unfinished                          agent/steps.py:105   reply cut off: nothing runs
-│  ├─ blocks_to_run                       codeact/steps.py:78   again, to get the blocks
-│  ├─ run_block, for each block in order  codeact/steps.py:112
+│  ├─ blocks_to_run                       codeact/steps.py:73   again, to get the blocks
+│  ├─ run_block, for each block in order  codeact/steps.py:107
 │  │  ├─ CodePrinter.refused              terminal/render.py:159   block has a problem: not run
 │  │  ├─ CodePrinter.started              terminal/render.py:155
 │  │  ├─ BlockSearch                      codeact/search.py:12   a new one for each block
@@ -183,13 +183,13 @@ agent.stream                              LangGraph runs the graph from build_co
 │  │  │     └─ search_web                 tools/web_search/tool.py:42
 │  │  └─ CodePrinter.finished             terminal/render.py:165   not shown when FINAL was called
 │  ├─ FINAL was called: the rest is skipped
-│  │  ├─ answer_text                      codeact/steps.py:127   what the block printed, then the answer
+│  │  ├─ answer_text                      codeact/steps.py:122   what the block printed, then the answer
 │  │  ├─ CodePrinter.answered             terminal/render.py:178   the whole answer
 │  │  └─ cut                              agent/steps.py:167   the stored answer, over 20,000: part 9
 │  └─ observation                         codeact/observation.py:19   one message for all the results
 │     └─ show                             codeact/observation.py:33   stdout, stderr, exception, each cut
 │        └─ cut                           agent/steps.py:167   over 4,000 characters: see part 9
-└─ after_code                             codeact/steps.py:145   answer given or no steps left? else model_step
+└─ after_code                             codeact/steps.py:140   answer given or no steps left? else model_step
 ```
 
 The loop itself:
@@ -272,16 +272,15 @@ Both loops call `cut` with the `save` that `cli.py` took from the one store.
 ```
 cut                          agent/steps.py:167   text, limit, save; short text is returned as it is
 ├─ OutputStore.save          workspace/outputs.py:27   writes N.txt, never over a file there
-│  └─ real_path              workspace/outputs.py:80   refuses a link on the way
+│  └─ real_path              workspace/outputs.py:84   refuses a link on the way
 │     └─ Workspace.resolve   workspace/paths.py:19
-├─ shorten                   agent/steps.py:182   if save raised OSError: cut as before, no path
-├─ keep_ends                 agent/steps.py:187   the start, a note naming the file, the end
+└─ shorten                   agent/steps.py:182   the start, a note (naming the file if saved), the end
 
-saved_outputs                workspace/outputs.py:45   opened first in open_conversation
-├─ clear_outputs             workspace/outputs.py:66   at start-up; failure: OutputsStartError
-│  └─ real_path              workspace/outputs.py:80
+saved_outputs                workspace/outputs.py:47   opened first in open_conversation
+├─ clear_outputs             workspace/outputs.py:68   at start-up; failure: OutputsStartError
+│  └─ real_path              workspace/outputs.py:84
 ├─ OutputStore               workspace/outputs.py:17   the store yielded to the loops
-└─ clear_outputs             workspace/outputs.py:66   at exit; failure: only printed
+└─ clear_outputs             workspace/outputs.py:68   at exit; failure: only printed
 ```
 
 `clear_outputs` deletes `.mini-harness/outputs` with `shutil.rmtree`, which does
@@ -318,7 +317,7 @@ and `tests/codeact/test_loop.py`. They drive the real loops with a scripted mode
 | What a tool gave back | `run_call`, `agent/steps.py:115` |
 | What was cut, and where it was saved | `cut`, `agent/steps.py:167` |
 | Why the ReAct loop went on or stopped | `after_tools`, `agent/steps.py:156` |
-| Which blocks were found in a reply | `blocks_to_run`, `codeact/steps.py:78` |
-| What a block gave back | `run_block`, `codeact/steps.py:112` |
-| Why the CodeAct loop went on or stopped | `after_code`, `codeact/steps.py:145` |
+| Which blocks were found in a reply | `blocks_to_run`, `codeact/steps.py:73` |
+| What a block gave back | `run_block`, `codeact/steps.py:107` |
+| Why the CodeAct loop went on or stopped | `after_code`, `codeact/steps.py:140` |
 | What the host sends and gets back | `DockerCodeSession.run`, `sandbox/docker/session.py:186` |

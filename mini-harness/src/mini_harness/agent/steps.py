@@ -165,7 +165,7 @@ def after_tools(state: MessagesState, max_steps: int) -> Literal["model", "__end
 
 
 def cut(text: str, limit: int, save: Save) -> str:
-    """Keep the start and the end of long text, and save the whole text to a file.
+    """Keep the start and the end of long text, and save the text to a file.
 
     The model is told the path, so it can read the middle. If saving fails, the
     text is only shortened.
@@ -173,22 +173,22 @@ def cut(text: str, limit: int, save: Save) -> str:
     if len(text) <= limit:
         return text
     try:
-        path = save(text)
+        saved_at = save(text)
     except OSError:
-        return shorten(text, limit)
-    return keep_ends(text, limit, path)
+        saved_at = None
+    return shorten(text, limit, saved_at)
 
 
-def shorten(text: str, limit: int = RESULT_LIMIT) -> str:
-    """Keep the start and the end of long text and say how much was cut."""
-    return text if len(text) <= limit else keep_ends(text, limit)
+def shorten(text: str, limit: int, saved_at: str | None = None) -> str:
+    """Keep the first and last halves of `limit` characters, and say what was cut.
 
-
-def keep_ends(text: str, limit: int, saved_at: str | None = None) -> str:
-    """The first and last halves of `limit` characters, and a note in between."""
+    `saved_at` is the path of the file the text was saved to, if it was.
+    """
+    if len(text) <= limit:
+        return text
     half = limit // 2
     cut_count = len(text) - 2 * half
-    where = f"; the full text is in {saved_at}" if saved_at else ""
+    where = f"; saved in {saved_at}" if saved_at else ""
     return (
         f"{text[:half]}\n... [{cut_count:,} characters cut{where}] ...\n{text[-half:]}"
     )

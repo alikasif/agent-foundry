@@ -138,7 +138,7 @@ def test_a_start_line_past_the_end_is_a_tool_error_naming_the_line_count(
 def test_a_start_line_past_the_end_of_an_empty_file_is_a_tool_error(tmp_path: Path):
     (tmp_path / "big.txt").write_text("")
 
-    with pytest.raises(ToolError, match="0 lines"):
+    with pytest.raises(ToolError, match="has 1 lines"):
         read(tmp_path, start_line=2)
 
 

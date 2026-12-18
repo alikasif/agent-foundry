@@ -13,7 +13,7 @@ from mini_harness.codeact.blocks import (
     is_empty,
     unmarked_ending,
 )
-from mini_harness.codeact.observation import is_observation, observation
+from mini_harness.codeact.observation import is_observation, observation, tag_parts
 from mini_harness.codeact.search import BlockSearch
 from mini_harness.sandbox.base import CodeResult, CodeSession
 from mini_harness.tools.web_search.tool import SearchClient
@@ -21,15 +21,10 @@ from mini_harness.tools.web_search.tool import SearchClient
 NO_ANSWER = "(FINAL was called with no answer)"
 
 
-def never_saved(text: str) -> str:
-    """The save for a fixed note, which is far too short to be saved."""
-    raise AssertionError(f"a fixed note was long enough to be saved: {text!r}")
-
-
 # What the model is shown when a reply ended with a block that was not marked run,
 # and when a reply was empty.
-NOT_MARKED_NOTE = observation([CodeResult("", "", NOT_MARKED, None)], never_saved)
-EMPTY_NOTE = observation([CodeResult("", "", EMPTY_REPLY, None)], never_saved)
+NOT_MARKED_NOTE = tag_parts("", "", NOT_MARKED)
+EMPTY_NOTE = tag_parts("", "", EMPTY_REPLY)
 
 
 class Progress(Protocol):
@@ -101,7 +96,7 @@ def refused_reply(state: MessagesState, max_steps: int) -> Block | None:
     if out_of_steps(state, max_steps):
         return None
     after_result = is_observation(earlier[-1])
-    if after_result and earlier[-1].text in (EMPTY_NOTE.text, NOT_MARKED_NOTE.text):
+    if after_result and earlier[-1].text in (EMPTY_NOTE, NOT_MARKED_NOTE):
         return None
     if is_empty(reply.text):
         # An empty reply that was cut off is not refused: the turn ends.

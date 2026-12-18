@@ -36,6 +36,11 @@ def show(result: CodeResult, save: Save) -> str:
         cut(clean_text(part), PART_LIMIT, save)
         for part in (result.stdout, result.stderr, result.exception or "")
     )
+    return tag_parts(stdout, stderr, exception)
+
+
+def tag_parts(stdout: str, stderr: str, exception: str) -> str:
+    """The three parts, each in its own tag, as one result."""
     return (
         f"{EXECUTION_OPEN}\n"
         f"<stdout>{stdout}</stdout>\n"
