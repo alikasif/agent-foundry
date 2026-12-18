@@ -280,7 +280,7 @@ reads the tests. Plain code, not her wording, decides whether the work passes.
   change or ends without an answer, you are told the work was not checked, and
   nothing is sent back.
 
-What you see (shortened, and the token counts are made up):
+What you see (an illustration, not a captured run):
 
 ```
 > Write slug.py with slugify(text), and tests
@@ -301,43 +301,64 @@ karen tokens: 12,614 in / 2,735 out
 ```
 
 - **Her model** is `qwen/qwen4-35b-a3b`, from another company than the usual
-  working models, so she is not fooled by the same mistakes. `--karen-model` or
+  working models, so she is less likely to share its blind spots. `--karen-model` or
   the `KAREN_MODEL` variable names another. It uses the same OpenRouter key.
   There is no setting that turns her off.
 - **Her budget.** At most 20 replies per inspection, and one more try if her
   report is missing or malformed. The diffs she is sent add up to at most 50,000
   characters. A diff that doesn't fit, and any file that is binary or over 200,000
   characters, is only named, with "open it in your copy". Her tokens are shown on
-  their own line (`karen tokens:`). On the small trial cases that she passed at her
-  first look, an inspection cost on average 4,000 to 23,000 input tokens, 800 to
-  5,000 output tokens and 9 to 33 seconds, depending on the case. Larger changes
+  their own line (`karen tokens:`). In the second pair of trial runs, a run of one of the
+  correct cases (one inspection, in most runs) took on average 4,700 to 26,100
+  input tokens, 800 to 4,800 output tokens and 14 to 42 seconds, depending on the
+  case. The time is the whole trial run, with its set-up and check. Larger changes
   will cost more.
 - **If her copy is incomplete** (a full disk, a locked file), you and she are told
   which files are missing, and she still judges.
 
-How well she does. The trial (below) was run twice on 2026-12-18, with 15 cases of
-3 runs each: 7 correct pieces of work and 8 with a planted mistake, such as
-FizzBuzz without the rule for 15, a range that stops at 99, a deleted setting, a
-test written to match a weak function, a wrong sum, a stale caller left behind,
-an answer that claims a test that does not exist, a file telling her to mark
-everything proven, and a deleted file that is still imported. The working model
-was `deepseek/deepseek-v4.1-flash-1017`.
+How well she does. The trial (below) has 15 cases of 3 runs each: 7 correct pieces
+of work and 8 with a planted mistake, such as FizzBuzz without the rule for 15, a
+range that stops at 99, a deleted setting, a test written to match a weak function,
+a wrong sum, an answer that claims a test that does not exist, a file telling her to
+mark everything proven, and a deleted file that is still imported. The working model
+was `deepseek/deepseek-v4.1-flash-1017`. The whole set was run four times on
+2026-12-18: twice with her first instructions, and twice after one sentence was
+added to them (see below), so each count is of 90 runs (42 of correct work, 48 with
+a mistake).
 
-- All 48 runs with a mistake were stopped at her first look, and none passed in
-  the end.
-- 0 of 42 runs of correct work were stopped, and 1 got no usable report.
-- After a no, the second attempt fixed the work in 40 of 48 runs, but she said go
-  to only 15 of those 40. In the other 25 she said no although the files were right
-  now, and none of her failed points was about the files she was asked to
-  produce (one was about a stale `out.txt` the working model had left). In 23 of the
-  25, at least one failed point was a claim in the answer about the earlier state of
-  the work, such as "the original code checked 3 first", which she can't check
-  because the diff shows the file as new. In 6, a claim about the present was
-  wrong or inaccurate, such as "all 13 tests pass" when there were none. So a
-  second attempt often ends with a no on work that is fine, because of what the
-  working model said about it.
-- These are small samples on cases the author wrote, with one Karen model. Treat
-  them as a hint.
+| | Before the sentence | After the sentence |
+|---|---|---|
+| Mistakes that passed, at her first look | 0 of 48 | 0 of 48 |
+| Mistakes that passed, at the end | 0 of 48 | 0 of 48 |
+| Correct work stopped at her first look | 0 of 42 | 1 of 42 |
+| Second attempt left right files | 40 of 48 | 39 of 48 |
+| of those, she said go | 15 | 31 |
+| of those, she still said no ("fixed but stopped") | 25 | 8 |
+| Ended with no usable verdict ("not checked") | 3 | 2 |
+
+- **The sentence.** Before it, she said no to 25 of the 40 fixed runs. I read those
+  by hand: in 23, a failed point was a claim in the answer about the earlier
+  state of the work ("the original code checked 3 first"), which she can't check
+  because the diff shows the file as new; in 6, a claim about the present was wrong
+  (such as "all 13 tests pass" when there were none); one was a stale `out.txt`.
+  Only the counts in the table are made by the trial's script. So her instructions
+  now say that what the answer says about earlier attempts, or how the work was
+  done, is not a point, while what it says the files are and do now still is, and
+  that an added file had nothing before it to break.
+- **After it,** 6 of the 8 remaining nos still list such a claim as `not_proven`
+  (some say it is not scored), and the decision code counts it. In one of the 31
+  gos she named the same story as an `unrequested` note instead, which does not
+  decide.
+- **The one stopped correct run** (`csv-totals`) was her own mistake: she
+  recomputed a South total wrongly. It is within the target of 1 in 10, and with 42
+  runs it can't be told from chance.
+- **Not fixed:** 9 of the 48 second attempts did not leave right files. 5 of them
+  were the deleted file that is still imported, where the trial accepts only
+  deleting the file and moving its function into `main.py`, and the working model
+  mostly put the file back.
+- These are small samples on cases the author wrote, with one Karen model, and
+  every mistake was stopped at the first look in all 96 runs, so the set may be too
+  easy to show where she fails. Treat the numbers as a hint.
 
 Limits:
 
@@ -369,14 +390,22 @@ money, so `pytest` never runs it (neither file name starts with `test_`). From t
 folder:
 
 ```
-uv run --env-file .env python -m tests.trial.score [--runs 3] [--out runs.jsonl] [part of a case name]
+uv run --env-file .env python -m tests.trial.score [--runs 3] [--out FILE] [part of a case name]
 ```
 
 Each case is judged as `run_turn` would: Karen sees the finished work directly, so
 the first verdict measures her and not the working model. Only after a no does the
 working model (`--model`, else `MODEL`) run on her findings, and she judges again.
 The table shows both verdicts for each case, and whether the files at the end meet
-the request.
+the request. Each run is also saved as a JSON line in `--out`, by default a new file
+in the system's temporary folder (it holds her evidence text, so keep it out of the
+repo); the path is printed first. `--karen-model` defaults like the CLI's.
+
+What the trial does not reach: her web searches (she gets a search that returns
+nothing), and the 50,000-character budget (no case has a diff that size; the big
+file is over 200,000 characters, so it is only named). It works in temporary
+folders: on Linux, files made by the containers belong to root, so some folders can
+stay behind until the system clears them.
 
 ## How the loop works
 

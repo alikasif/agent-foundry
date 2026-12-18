@@ -319,11 +319,11 @@ check_work                           karen/check.py:25   WORK_ATTEMPTS = 2 times
 │  │  │  ├─ skip_names               karen/inspect.py:187   links and .mini-harness are not copied
 │  │  │  └─ name_failures            karen/inspect.py:180   what could not be copied, to tell her and you
 │  │  ├─ docker_code_session         sandbox/docker/session.py:258   her own container, on the copy
-│  │  ├─ inspection_message          karen/prompt.py:48   what she is sent, every text in a code fence
-│  │  │  ├─ show_changes             karen/prompt.py:80   diffs up to DIFF_BUDGET (50,000 characters)
-│  │  │  │  └─ show_change           karen/prompt.py:95   a diff, or why there is none
-│  │  │  └─ fenced                   karen/prompt.py:105
-│  │  ├─ karen_prompt                karen/prompt.py:43   the CodeAct prompt, then her instructions
+│  │  ├─ inspection_message          karen/prompt.py:49   what she is sent, every text in a code fence
+│  │  │  ├─ show_changes             karen/prompt.py:81   diffs up to DIFF_BUDGET (50,000 characters)
+│  │  │  │  └─ show_change           karen/prompt.py:96   a diff, or why there is none
+│  │  │  └─ fenced                   karen/prompt.py:106
+│  │  ├─ karen_prompt                karen/prompt.py:44   the CodeAct prompt, then her instructions
 │  │  ├─ build_code_agent            codeact/graph.py:13   the loop of part 6, with MAX_STEPS = 20
 │  │  │  └─ Recorder.run             karen/inspect.py:71   keeps what FINAL was given, on its own
 │  │  └─ read_report                 karen/report.py:19   a Report, or None if it is not valid
@@ -376,6 +376,6 @@ and `tests/codeact/test_loop.py`. They drive the real loops with a scripted mode
 | Which blocks were found in a reply | `blocks_to_run`, `codeact/steps.py:73` |
 | What a block gave back | `run_block`, `codeact/steps.py:107` |
 | Why the CodeAct loop went on or stopped | `after_code`, `codeact/steps.py:140` |
-| What Karen is sent | `inspection_message`, `karen/prompt.py:48` |
+| What Karen is sent | `inspection_message`, `karen/prompt.py:49` |
 | Her report, and whether it passes | `check_work`, `karen/check.py:25`, after `inspect` |
 | What the host sends and gets back | `DockerCodeSession.run`, `sandbox/docker/session.py:186` |
