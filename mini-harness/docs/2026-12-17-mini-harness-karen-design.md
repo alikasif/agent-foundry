@@ -125,6 +125,13 @@ A throwaway version on 2026-12-17. Nine cases, four correct and five with a plan
 1. **Is she always on?** Yes, with Qwen as the default model and no off switch.
 2. **Are unrequested changes a no?** No, they are only shown. In Black Factory they are a no, but there the ticket is exact. Deleting or breaking something that was there is a no in both.
 
+### Decided while building, 2026-12-18
+
+3. **Her diff has a budget of 50,000 characters** (Kasif). A diff that doesn't fit is only named, with "open it in your copy", and later diffs that fit are still shown. Without a budget, one install or build folder could overflow her context and end the session.
+4. **An incomplete copy is still judged** (Kasif). She and you are told which files are missing.
+5. **No inspection when there's nothing to judge:** a blank answer counts as no answer. A report with no items gets no second attempt. A second attempt that undoes every change is reported as not checked.
+6. **Claims she can't check aren't points** (Kasif). The trial showed her stopping correct second attempts over the working model's account of earlier attempts. One general sentence in her prompt says such claims aren't points, and that an added file had nothing before it to break. The trial is rerun to show she still stops every bad change.
+
 ## 8. Verification
 
 - **Offline:** what counts as a change, the decision rule, a malformed report, the retry and what she is given for it, the second no, no run without changes or at the step limit, and her model setting. All with scripted models.

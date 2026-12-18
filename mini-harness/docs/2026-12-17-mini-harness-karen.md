@@ -27,6 +27,7 @@ Decided while building (2026-12-18):
 4. **Her diff has a budget of 50,000 characters** (Kasif). Each diff that doesn't fit is only named, with "open it in your copy". Without a budget, one install or build folder could overflow her context and end the session.
 5. **If her copy is incomplete** (disk full, a locked file), she and you are told which files are missing, and she still judges (Kasif).
 6. **A blank answer counts as no answer**, a **report with no items** gets no second attempt, and **a second attempt that undoes every change** is reported as not checked.
+7. **Claims she can't check aren't points** (Kasif, after the trial). A general sentence in her prompt, then the trial is rerun. The plan allowed prompt changes only after a missed target, so this needed his OK.
 
 ## Global Constraints
 
