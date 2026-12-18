@@ -137,18 +137,17 @@ def copy_workspace(root: Path) -> Generator[Path]:
     """Copy the files under `root` to a temporary folder, and remove it on exit.
 
     Links and junctions are not followed or copied, and neither are saved outputs.
-    A file that cannot be read is left out.
+    A file or folder that cannot be read is left out.
     """
     # Files made in a Linux container belong to root, so removing the copy can fail
     # for some of them. The plan accepts that they stay until the system clears them.
     with TemporaryDirectory(prefix="karen-", ignore_cleanup_errors=True) as folder:
-        shutil.copytree(
-            root,
-            folder,
-            ignore=skip_links_and_outputs,
-            copy_function=copy_if_readable,
-            dirs_exist_ok=True,
-        )
+        # Whatever cannot be read, copytree copies the rest and then reports it. She
+        # is still told which files changed, and finds that she cannot open them.
+        with suppress(shutil.Error):
+            shutil.copytree(
+                root, folder, ignore=skip_links_and_outputs, dirs_exist_ok=True
+            )
         yield Path(folder)
 
 
@@ -156,10 +155,3 @@ def skip_links_and_outputs(folder: str, names: list[str]) -> set[str]:
     return {
         name for name in names if name == SAVED_OUTPUTS or is_link(Path(folder, name))
     }
-
-
-def copy_if_readable(source: str, target: str) -> None:
-    """Copy one file. If it cannot be read, leave it out: she is told it changed
-    and finds she cannot open it."""
-    with suppress(OSError):
-        shutil.copy2(source, target)

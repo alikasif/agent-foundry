@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from mini_harness.karen.changes import (
+    MAX_TEXT_BYTES,
     MAX_TEXT_CHARS,
     Change,
     FileNote,
@@ -166,6 +167,25 @@ def test_a_file_over_the_text_limit_is_named_without_a_diff(tmp_path: Path):
     )
 
     assert (change.path, change.kind, change.diff) == ("big.txt", "changed", None)
+
+
+def test_a_file_over_the_byte_limit_is_not_even_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    write(tmp_path, "huge.txt", "x" * (MAX_TEXT_BYTES + 1))
+    real_open = Path.open
+    opened: list[str] = []
+
+    def spying_open(self: Path, *args, **kwargs):
+        opened.append(self.name)
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", spying_open)
+
+    note = take_snapshot(tmp_path)["huge.txt"]
+
+    assert note.text is None
+    assert opened == []
 
 
 def test_a_file_at_the_text_limit_is_still_shown(tmp_path: Path):

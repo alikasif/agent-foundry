@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -365,19 +366,62 @@ def test_a_file_link_is_not_copied(tmp_path: Path):
         assert sorted(path.name for path in copy.iterdir()) == ["a.txt"]
 
 
+@contextmanager
+def unreadable(path: Path) -> Generator[None]:
+    """Make the file unreadable while the block runs, or skip if that cannot be done.
+
+    On Windows another handle locks it. Elsewhere its permissions are removed, which
+    does not stop root.
+    """
+    if sys.platform == "win32":
+        import _winapi
+
+        handle = _winapi.CreateFile(
+            str(path), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0
+        )
+        try:
+            yield
+        finally:
+            _winapi.CloseHandle(handle)
+        return
+    # geteuid exists only off Windows, which the check above has already left.
+    if os.geteuid() == 0:  # pyrefly: ignore[missing-attribute]
+        pytest.skip("root can read any file")
+    path.chmod(0)
+    try:
+        yield
+    finally:
+        path.chmod(0o600)
+
+
 def test_a_file_that_cannot_be_read_is_left_out_and_the_rest_is_copied(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ):
     (tmp_path / "locked.txt").write_text("x")
     (tmp_path / "fine.txt").write_text("y")
-    real_copy = karen_inspect.shutil.copy2
 
-    def copy2(source, target):
-        if os.path.basename(source) == "locked.txt":
+    with unreadable(tmp_path / "locked.txt"), copy_workspace(tmp_path) as copy:
+        assert sorted(path.name for path in copy.iterdir()) == ["fine.txt"]
+
+
+def test_a_folder_that_cannot_be_listed_is_left_out_and_the_rest_is_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "locked" / "inside.txt").write_text("x")
+    (tmp_path / "open").mkdir()
+    (tmp_path / "open" / "inside.txt").write_text("y")
+    (tmp_path / "fine.txt").write_text("z")
+    real_scandir = os.scandir
+
+    def scandir(path):
+        if os.path.basename(path) == "locked":
             raise PermissionError("denied")
-        return real_copy(source, target)
+        return real_scandir(path)
 
-    monkeypatch.setattr(karen_inspect.shutil, "copy2", copy2)
+    monkeypatch.setattr(os, "scandir", scandir)
 
     with copy_workspace(tmp_path) as copy:
-        assert sorted(path.name for path in copy.iterdir()) == ["fine.txt"]
+        names = sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*"))
+
+    assert names == ["fine.txt", "open", "open/inside.txt"]

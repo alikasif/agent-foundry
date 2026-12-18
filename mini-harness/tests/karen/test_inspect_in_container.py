@@ -8,8 +8,13 @@ import pytest
 
 from mini_harness.karen.changes import Change
 from mini_harness.karen.inspect import Job, Karen
-from tests.containers import harness_containers
-from tests.fakes import FakeProgress, FakeSearch, ScriptedModel, ends_normally
+from tests.fakes import (
+    FakeProgress,
+    FakeSearch,
+    ScriptedModel,
+    ends_normally,
+    harness_containers,
+)
 
 pytestmark = pytest.mark.docker
 

@@ -24,7 +24,6 @@ from mini_harness.router.conversation import OTHER_MODE_NOTE
 from mini_harness.sandbox.base import CodeResult, CodeSession, CommandResult, Sandbox
 from mini_harness.sandbox.docker.container import SandboxStartError
 from mini_harness.sandbox.docker.session import docker_code_session
-from tests.containers import harness_containers
 from tests.fakes import (
     FakeCodeSession,
     FakeSandbox,
@@ -34,6 +33,7 @@ from tests.fakes import (
     StreamingModel,
     call_tools,
     ends_normally,
+    harness_containers,
 )
 from tests.junctions import make_folder_link, make_junction
 

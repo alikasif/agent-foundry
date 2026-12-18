@@ -26,7 +26,14 @@ from tests.fakes import (
     StreamingModel,
     call_tools,
     ends_normally,
+    unchecked,
 )
+
+
+@pytest.fixture
+def work(tmp_path: Path) -> Workbench:
+    """A workbench on an empty folder for a turn that changes no file."""
+    return unchecked(tmp_path)
 
 
 def alone(agent: CompiledStateGraph, mode: Mode = "react") -> Conversation:

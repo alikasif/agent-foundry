@@ -10,9 +10,15 @@ from mini_harness.router.conversation import Conversation
 from mini_harness.sandbox.docker.session import docker_code_session
 from mini_harness.terminal.chat import Workbench, run_turn
 from mini_harness.terminal.render import CodePrinter
-from tests.fakes import FakeSave, FakeSearch, ScriptedModel, ends_normally
+from tests.fakes import FakeSave, FakeSearch, ScriptedModel, ends_normally, unchecked
 
 IMAGE = "python:3.13-slim"
+
+
+@pytest.fixture
+def work(tmp_path: Path) -> Workbench:
+    """A workbench on an empty folder for a turn that changes no file."""
+    return unchecked(tmp_path)
 
 
 def run_block(code: str):

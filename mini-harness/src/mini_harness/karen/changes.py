@@ -75,11 +75,17 @@ def note_file(path: Path) -> FileNote | None:
         return None
     if not stat.S_ISREG(info.st_mode):
         return None
-    return FileNote(info.st_size, info.st_mtime_ns, read_text(path))
+    return FileNote(info.st_size, info.st_mtime_ns, read_text(path, info.st_size))
 
 
-def read_text(path: Path) -> str | None:
-    """The text of the file, or None if it is binary, too long or cannot be read."""
+def read_text(path: Path, size: int) -> str | None:
+    """The text of the file, or None if it is binary, too long or cannot be read.
+
+    A file that is too big is not opened. The read is also bounded, in case the
+    file grew since its size was taken.
+    """
+    if size > MAX_TEXT_BYTES:
+        return None
     try:
         with path.open("rb") as file:
             data = file.read(MAX_TEXT_BYTES + 1)

@@ -1,5 +1,7 @@
+import subprocess
 import time
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
@@ -10,6 +12,7 @@ from langchain_core.outputs import ChatGenerationChunk
 from mini_harness.karen.changes import Change
 from mini_harness.karen.inspect import Inspection, Job
 from mini_harness.sandbox.base import CodeResult, CommandResult, Search, SearchReply
+from mini_harness.terminal.chat import Workbench
 
 
 class ScriptedModel:
@@ -229,3 +232,19 @@ class FakeVerdicts:
 
     def not_checked(self, reason: str) -> None:
         self.events.append(("not_checked", reason))
+
+
+def unchecked(root: Path) -> Workbench:
+    """A workbench for a turn that changes no file: its inspector fails if called."""
+    return Workbench(root, NoInspector(), FakeVerdicts())
+
+
+def harness_containers() -> set[str]:
+    """The ids of the mini-harness containers that exist now, running or not."""
+    listed = subprocess.run(
+        ["docker", "ps", "-a", "--quiet", "--filter", "label=mini-harness"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return set(listed.stdout.split())
