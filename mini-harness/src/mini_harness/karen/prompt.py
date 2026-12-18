@@ -1,11 +1,15 @@
 import json
 import re
-from collections.abc import Sequence
 
 from mini_harness.agent.steps import shorten
 from mini_harness.agent.text import clean_text
 from mini_harness.codeact.prompt import code_prompt
-from mini_harness.karen.changes import MAX_TEXT_CHARS, Change
+from mini_harness.karen.changes import (
+    ALL_COPIED,
+    MAX_TEXT_CHARS,
+    Change,
+    NotCopied,
+)
 from mini_harness.router.choose import EARLIER_LIMIT, Exchange
 
 INSTRUCTIONS = """\
@@ -46,8 +50,7 @@ def inspection_message(
     earlier: Exchange | None,
     answer: str,
     changes: list[Change],
-    not_copied: Sequence[str] = (),
-    more_not_copied: int = 0,
+    not_copied: NotCopied = ALL_COPIED,
 ) -> str:
     """What she is sent: the request, the last exchange, the answer and the diff,
     and the files that her copy lacks.
@@ -64,24 +67,24 @@ def inspection_message(
         )
     parts.append(f"Answer given to the user:\n{fenced(answer)}")
     parts.append("Changes:\n" + show_changes(changes))
-    if not_copied:
+    if not_copied.names:
         names = "\n".join(
-            f"- {json.dumps(name, ensure_ascii=False)}" for name in not_copied
+            f"- {json.dumps(name, ensure_ascii=False)}" for name in not_copied.names
         )
-        if more_not_copied:
-            names += f"\nand {more_not_copied} more files, not listed"
+        if not_copied.more:
+            names += f"\nand {not_copied.more} more files, not listed"
         parts.append(f"{NOT_COPIED}\n{names}")
     return clean_text("\n\n".join(parts))
 
 
 def show_changes(changes: list[Change]) -> str:
-    """Each changed file in turn, with its diff while the budget lasts. Once one diff
-    does not fit, it and all after it are only named."""
+    """Each changed file in turn, with its diff if that still fits in what is left of
+    the budget. A diff that does not fit is only named, and later ones are still tried.
+    """
     left = DIFF_BUDGET
     shown: list[str] = []
     for change in changes:
         if change.diff is not None and len(change.diff) > left:
-            left = 0
             shown.append(show_change(change.path, change.kind, None, OVER_BUDGET))
             continue
         left -= len(change.diff or "")

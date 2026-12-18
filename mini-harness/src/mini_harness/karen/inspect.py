@@ -13,7 +13,7 @@ from langchain_core.runnables import RunnableConfig
 from mini_harness.agent.steps import Model
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.codeact.steps import Progress
-from mini_harness.karen.changes import Change
+from mini_harness.karen.changes import ALL_COPIED, Change, NotCopied
 from mini_harness.karen.prompt import inspection_message, karen_prompt
 from mini_harness.karen.report import Report, read_report
 from mini_harness.router.choose import Exchange
@@ -32,10 +32,9 @@ MAX_NAMED = 20  # files that could not be copied are named up to this many
 @dataclass(frozen=True)
 class WorkspaceCopy:
     folder: Path
-    # What could not be copied (unreadable, locked, no room), by path in the
-    # workspace: the first MAX_NAMED, and how many more there were.
-    not_copied: tuple[str, ...]
-    more_not_copied: int = 0
+    # What could not be copied (unreadable, locked, no room): the first MAX_NAMED
+    # paths, and how many more there were.
+    not_copied: NotCopied
 
 
 @dataclass(frozen=True)
@@ -51,9 +50,7 @@ class Inspection:
     report: Report | None  # None when she gave none, twice
     input_tokens: int
     output_tokens: int
-    # What her last copy lacked, as in WorkspaceCopy.
-    not_copied: tuple[str, ...] = ()
-    more_not_copied: int = 0
+    not_copied: NotCopied = ALL_COPIED  # what her last copy lacked
 
 
 class Inspector(Protocol):
@@ -112,13 +109,7 @@ class Karen:
             input_tokens += used_in
             output_tokens += used_out
             if report is not None or attempt == ATTEMPTS:
-                return Inspection(
-                    report,
-                    input_tokens,
-                    output_tokens,
-                    copy.not_copied,
-                    copy.more_not_copied,
-                )
+                return Inspection(report, input_tokens, output_tokens, copy.not_copied)
 
     def _try_once(
         self, job: Job
@@ -135,7 +126,6 @@ class Karen:
                 job.answer,
                 job.changes,
                 copy.not_copied,
-                copy.more_not_copied,
             )
             recorder = Recorder(session)
             agent = build_code_agent(
@@ -184,16 +174,14 @@ def copy_workspace(root: Path) -> Generator[WorkspaceCopy]:
             )
         except shutil.Error as error:  # it copied the rest first, then reports these
             failures = error.args[0]
-        yield WorkspaceCopy(destination, *name_failures(root, failures))
+        yield WorkspaceCopy(destination, name_failures(root, failures))
 
 
-def name_failures(
-    root: Path, failures: list[tuple[str, str, str]]
-) -> tuple[tuple[str, ...], int]:
+def name_failures(root: Path, failures: list[tuple[str, str, str]]) -> NotCopied:
     """The workspace paths of the failed copies, sorted: the first MAX_NAMED, and how
     many more there were."""
     paths = sorted({Path(path).relative_to(root).as_posix() for path, _, _ in failures})
-    return tuple(paths[:MAX_NAMED]), max(0, len(paths) - MAX_NAMED)
+    return NotCopied(tuple(paths[:MAX_NAMED]), max(0, len(paths) - MAX_NAMED))
 
 
 def skip_names(folder: str, names: list[str], destination: Path) -> set[str]:

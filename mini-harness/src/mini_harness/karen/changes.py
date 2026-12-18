@@ -36,6 +36,17 @@ Snapshot = dict[str, FileNote]
 
 
 @dataclass(frozen=True)
+class NotCopied:
+    """The files that her copy of the workspace lacks, by path in the workspace."""
+
+    names: tuple[str, ...] = ()  # the first ones
+    more: int = 0  # how many more there were
+
+
+ALL_COPIED = NotCopied()
+
+
+@dataclass(frozen=True)
 class Change:
     path: str
     kind: Literal["added", "changed", "deleted"]

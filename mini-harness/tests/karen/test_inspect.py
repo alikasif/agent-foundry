@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, UsageMetadata
 
 from mini_harness.codeact.prompt import code_prompt
 from mini_harness.karen import inspect as karen_inspect
-from mini_harness.karen.changes import Change
+from mini_harness.karen.changes import Change, NotCopied
 from mini_harness.karen.inspect import (
     MAX_NAMED,
     MAX_STEPS,
@@ -337,7 +337,7 @@ def test_a_copy_has_the_files_and_changes_to_it_do_not_reach_the_original(
     assert (tmp_path / "a.txt").read_text() == "original"
     assert (tmp_path / "sub" / "b.txt").exists()
     assert not copy.exists()
-    assert made.not_copied == ()
+    assert made.not_copied == NotCopied()
 
 
 def test_links_are_neither_followed_nor_copied(tmp_path: Path):
@@ -406,7 +406,7 @@ def test_a_file_that_cannot_be_read_is_left_out_and_the_rest_is_copied(
 
     with unreadable(tmp_path / "locked.txt"), copy_workspace(tmp_path) as made:
         assert sorted(path.name for path in made.folder.iterdir()) == ["fine.txt"]
-        assert made.not_copied == ("locked.txt",)
+        assert made.not_copied == NotCopied(("locked.txt",))
 
 
 def test_a_folder_that_cannot_be_listed_is_left_out_and_the_rest_is_copied(
@@ -431,7 +431,7 @@ def test_a_folder_that_cannot_be_listed_is_left_out_and_the_rest_is_copied(
         names = sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*"))
 
     assert names == ["fine.txt", "open", "open/inside.txt"]
-    assert made.not_copied == ("locked",)
+    assert made.not_copied == NotCopied(("locked",))
 
 
 def test_a_long_list_of_files_that_could_not_be_copied_is_cut_and_says_how_many(
@@ -451,10 +451,8 @@ def test_a_long_list_of_files_that_could_not_be_copied_is_cut_and_says_how_many(
     with copy_workspace(tmp_path) as made:
         pass
 
-    assert len(made.not_copied) == MAX_NAMED
-    assert made.not_copied[0] == "locked00"
-    assert made.not_copied[-1] == f"locked{MAX_NAMED - 1:02}"
-    assert made.more_not_copied == 5
+    names = [f"locked{number:02}" for number in range(MAX_NAMED)]
+    assert made.not_copied == NotCopied(tuple(names), 5)
 
 
 def test_a_workspace_that_holds_the_temp_folder_is_not_copied_into_itself(
@@ -470,7 +468,7 @@ def test_a_workspace_that_holds_the_temp_folder_is_not_copied_into_itself(
         )
 
     assert names == ["a.txt", "tmp"]
-    assert made.not_copied == ()
+    assert made.not_copied == NotCopied()
 
 
 def test_files_that_could_not_be_copied_are_named_to_her_and_shown_to_the_user(
@@ -491,10 +489,10 @@ def test_files_that_could_not_be_copied_are_named_to_her_and_shown_to_the_user(
 
     inspection = karen_with(tmp_path, model, docker, monkeypatch).inspect(job())
 
-    assert (inspection.not_copied, inspection.more_not_copied) == (("locked",), 0)
+    assert inspection.not_copied == NotCopied(("locked",))
     assert inspection.report == GOOD_REPORT
     assert model.received[0][1].text == inspection_message(
-        job().request, None, "Done.", job().changes, ("locked",)
+        job().request, None, "Done.", job().changes, NotCopied(("locked",))
     )
     assert "could not be copied" in model.received[0][1].text
 
@@ -508,4 +506,4 @@ def test_a_clean_copy_leaves_nothing_to_report(
         tmp_path, ScriptedModel([RUN_FINAL]), docker, monkeypatch
     ).inspect(job())
 
-    assert (inspection.not_copied, inspection.more_not_copied) == ((), 0)
+    assert inspection.not_copied == NotCopied()

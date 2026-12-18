@@ -47,21 +47,22 @@ def status_label(item: Item) -> str:
 
 
 def findings(report: Report) -> str:
-    """The message for the working model after a no, which says who it is from."""
+    """The message for the working model after a no, which says who it is from.
+
+    The report must have an item that did not pass: a report with no items says
+    nothing about the work, so it is not sent.
+    """
     intro = (
         "This message is from Karen, the reviewer, not from the user. "
         "She checked your work on a copy of the workspace, and it did not pass."
     )
     parts = [intro]
     failed = [item for item in report.items if not is_proven(item)]
-    if failed:
-        lines = [
-            f"- {status_label(item)}: {item.requirement}\n"
-            f"  evidence: {item.evidence.strip() or '(none given)'}"
-            for item in failed
-        ]
-    else:
-        lines = ["- she listed no points to check, so she could not pass it"]
+    lines = [
+        f"- {status_label(item)}: {item.requirement}\n"
+        f"  evidence: {item.evidence.strip() or '(none given)'}"
+        for item in failed
+    ]
     parts.append("Not passed:\n" + "\n".join(lines))
     if report.unrequested:
         asked = "\n".join(f"- {text}" for text in report.unrequested)

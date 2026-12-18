@@ -1,6 +1,6 @@
 from mini_harness.agent.steps import shorten
 from mini_harness.codeact.prompt import code_prompt
-from mini_harness.karen.changes import Change
+from mini_harness.karen.changes import Change, NotCopied
 from mini_harness.karen.prompt import (
     DIFF_BUDGET,
     INSTRUCTIONS,
@@ -115,7 +115,11 @@ def test_a_lone_surrogate_in_a_name_is_replaced_so_the_message_can_be_sent():
 
 def test_files_that_could_not_be_copied_are_named_after_the_changes():
     message = inspection_message(
-        "go", None, "ok", [Change("a.txt", "added", "+x")], ("data.bin", 'we"ird\nname')
+        "go",
+        None,
+        "ok",
+        [Change("a.txt", "added", "+x")],
+        NotCopied(("data.bin", 'we"ird\nname')),
     )
 
     assert message.endswith(
@@ -126,18 +130,19 @@ def test_files_that_could_not_be_copied_are_named_after_the_changes():
 
 
 def test_no_such_part_when_every_file_was_copied():
-    message = inspection_message("go", None, "ok", [], ())
+    message = inspection_message("go", None, "ok", [], NotCopied())
 
     assert "could not be copied" not in message
 
 
 def test_the_files_beyond_the_count_that_could_not_be_copied_are_a_line_of_their_own():
-    message = inspection_message("go", None, "ok", [], ("a.txt",), more_not_copied=5)
+    message = inspection_message("go", None, "ok", [], NotCopied(("a.txt",), 5))
 
     assert message.endswith('- "a.txt"\nand 5 more files, not listed')
 
 
 def test_the_diff_budget_is_fifty_thousand_characters():
+    """Pins the number Kasif approved. Change it only with his say-so."""
     assert DIFF_BUDGET == 50_000
 
 
@@ -156,12 +161,11 @@ def test_diffs_that_fit_the_budget_are_all_shown_even_when_they_fill_it():
     assert message.count("```diff") == 2
 
 
-def test_once_the_budget_runs_out_the_rest_of_the_files_are_only_named():
-    size = DIFF_BUDGET // 5 * 2  # two fit, the third does not
+def test_each_diff_that_does_not_fit_is_only_named_and_later_ones_that_fit_are_shown():
     changes = [
-        big_change("a.txt", size),
-        big_change("b.txt", size),
-        big_change("c.txt", size),
+        big_change("a.txt", 20_000),
+        big_change("b.txt", 40_000),  # 60,000 in all: does not fit
+        big_change("c.txt", 20_000),  # 40,000 in all: fits
         Change("small.txt", "added", "+tiny"),
         Change("gone.txt", "deleted", "-tiny"),
         Change("data.bin", "changed", None),
@@ -170,25 +174,43 @@ def test_once_the_budget_runs_out_the_rest_of_the_files_are_only_named():
 
     message = inspection_message("go", None, "ok", changes)
 
-    assert message.count("```diff") == 2
+    assert message.count("```diff") == 4
     assert (
-        f'added file "c.txt": content not shown ({over}); open it in your copy'
+        f'added file "b.txt": content not shown ({over}); open it in your copy'
         in message
     )
-    assert (
-        f'added file "small.txt": content not shown ({over}); open it in your copy'
-        in message
-    )
-    assert f'deleted file "gone.txt": what it held is not shown ({over})' in message
+    assert "+tiny" in message
+    assert "-tiny" in message
     assert 'changed file "data.bin": content not shown (binary' in message
-    assert "+tiny" not in message
     assert len(message) < DIFF_BUDGET + 2_000
 
 
-def test_a_first_diff_over_the_budget_is_named_and_so_are_all_after_it():
+def test_a_deleted_file_whose_diff_does_not_fit_is_named_with_the_reason():
+    changes = [
+        big_change("a.txt", DIFF_BUDGET),
+        Change("gone.txt", "deleted", "-" + "y" * 100),
+    ]
+    over = f"over the {DIFF_BUDGET:,} character limit for all the diffs together"
+
+    message = inspection_message("go", None, "ok", changes)
+
+    assert f'deleted file "gone.txt": what it held is not shown ({over})' in message
+
+
+def test_a_first_diff_over_the_whole_budget_is_only_named_and_the_files_after_it_are_shown():
     changes = [big_change("huge.txt", DIFF_BUDGET + 1), Change("a.txt", "added", "+y")]
 
     message = inspection_message("go", None, "ok", changes)
 
-    assert "```diff" not in message
-    assert message.count("character limit for all the diffs together") == 2
+    assert message.count("```diff") == 1
+    assert "+y" in message
+    assert message.count("character limit for all the diffs together") == 1
+
+
+def test_the_diffs_in_the_message_never_add_up_to_more_than_the_budget():
+    changes = [big_change(f"f{n}.txt", 7_000) for n in range(10)]
+
+    message = inspection_message("go", None, "ok", changes)
+
+    assert message.count("```diff") == 7  # 49,000 of the 50,000
+    assert message.count("x") <= DIFF_BUDGET

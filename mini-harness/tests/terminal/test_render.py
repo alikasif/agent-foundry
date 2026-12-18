@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
 
-from mini_harness.karen.changes import Change
+from mini_harness.karen.changes import Change, NotCopied
 from mini_harness.karen.inspect import Inspection
 from mini_harness.karen.report import Item, Report
 from mini_harness.sandbox.base import CodeResult
@@ -657,7 +657,9 @@ def test_a_long_finding_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
 def test_files_that_could_not_be_copied_are_named_on_one_line(
     capsys: pytest.CaptureFixture[str],
 ):
-    inspection = Inspection(Report(items=[item("proven")]), 1, 1, ("a.bin", "sub"))
+    inspection = Inspection(
+        Report(items=[item("proven")]), 1, 1, NotCopied(("a.bin", "sub"))
+    )
 
     KarenPrinter().judged(inspection)
 
@@ -671,7 +673,7 @@ def test_names_of_files_that_could_not_be_copied_cannot_carry_terminal_commands(
 ):
     nasty = "\x1b[2Kevil\nname"
 
-    KarenPrinter().judged(Inspection(None, 1, 1, (nasty,)))
+    KarenPrinter().judged(Inspection(None, 1, 1, NotCopied((nasty,))))
 
     out = capsys.readouterr().out
     assert "\x1b" not in out
@@ -682,7 +684,9 @@ def test_names_of_files_that_could_not_be_copied_cannot_carry_terminal_commands(
 def test_the_files_beyond_the_named_ones_are_counted_on_the_same_line(
     capsys: pytest.CaptureFixture[str],
 ):
-    inspection = Inspection(Report(items=[item("proven")]), 1, 1, ("a.bin",), 7)
+    inspection = Inspection(
+        Report(items=[item("proven")]), 1, 1, NotCopied(("a.bin",), 7)
+    )
 
     KarenPrinter().judged(inspection)
 

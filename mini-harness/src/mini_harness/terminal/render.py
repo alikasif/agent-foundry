@@ -210,10 +210,10 @@ class KarenPrinter:
         print(f"{KAREN}checking {count} changed {'file' if count == 1 else 'files'}")
 
     def judged(self, inspection: Inspection) -> None:
-        if inspection.not_copied:
-            names = ", ".join(inspection.not_copied)
-            if inspection.more_not_copied:
-                names += f" and {inspection.more_not_copied} more"
+        if inspection.not_copied.names:
+            names = ", ".join(inspection.not_copied.names)
+            if inspection.not_copied.more:
+                names += f" and {inspection.not_copied.more} more"
             print(f"{KAREN}could not copy: {one_line(names, FINDING_WIDTH)}")
         if inspection.report is None:
             print(f"{KAREN}not checked: she gave no usable report")

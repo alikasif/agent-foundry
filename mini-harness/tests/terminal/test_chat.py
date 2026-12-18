@@ -921,3 +921,18 @@ def test_a_second_no_is_shown_and_the_work_is_not_sent_back_again(
     assert len(inspector.jobs) == 2
     assert out.count("sent back for one more attempt") == 1
     assert out.count("[karen] no: 1 of 1 point failed") == 2
+
+
+def test_a_report_with_no_points_is_shown_as_a_no_and_the_work_is_not_sent_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    model = ScriptedModel([write_a_note("a.txt"), "Wrote it."])
+    agent = build_agent(model, [writes_notes(tmp_path)], "p", FakeSave())
+    inspector = ScriptedInspector([Inspection(Report(items=[]), 1, 1)])
+
+    run_turn(alone(agent), "go", Workbench(tmp_path, inspector, KarenPrinter()))
+
+    out = capsys.readouterr().out
+    assert "[karen] no: she listed no points\n" in out
+    assert "sent back" not in out
+    assert len(model.received) == 2

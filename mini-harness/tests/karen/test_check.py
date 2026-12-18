@@ -273,6 +273,18 @@ def test_an_inspection_with_no_report_is_not_sent_back(tmp_path: Path):
     assert ("sent_back",) not in verdicts.events
 
 
+def test_a_report_with_no_points_is_shown_but_not_sent_back(tmp_path: Path):
+    before = first_attempt(tmp_path)
+    empty = Inspection(Report(items=[]), 5, 1)
+    inspector, verdicts = ScriptedInspector([empty]), FakeVerdicts()
+
+    check(tmp_path, before, inspector, verdicts)
+
+    assert len(inspector.jobs) == 1
+    assert verdicts.events[-1] == ("judged", empty)
+    assert ("sent_back",) not in verdicts.events
+
+
 def test_a_second_no_stops_and_is_shown(tmp_path: Path):
     before = first_attempt(tmp_path)
     loop = Loop(tmp_path, writes_fix, ["One.", "Two."])

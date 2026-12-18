@@ -54,7 +54,10 @@ def check_work(
         inspection = inspector.inspect(Job(request, earlier, final_answer, changes))
         verdicts.judged(inspection)
         report = inspection.report
-        if report is None or is_go(report) or attempt == WORK_ATTEMPTS:
+        # With no report, or no points in it, there is nothing for the loop to fix.
+        if report is None or not report.items or is_go(report):
+            return
+        if attempt == WORK_ATTEMPTS:
             return
         verdicts.sent_back()
         send(findings(report))

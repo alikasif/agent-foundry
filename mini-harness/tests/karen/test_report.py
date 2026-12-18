@@ -123,7 +123,3 @@ def test_findings_say_they_are_from_karen_and_not_the_user_and_list_what_failed(
 
 def test_findings_leave_out_the_part_on_unrequested_changes_when_there_are_none():
     assert "nobody asked for" not in findings(Report(items=[item("not_proven")]))
-
-
-def test_findings_for_a_report_with_no_points_say_so():
-    assert "listed no points" in findings(Report(items=[]))
