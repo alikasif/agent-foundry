@@ -677,3 +677,21 @@ def test_names_of_files_that_could_not_be_copied_cannot_carry_terminal_commands(
     assert "\x1b" not in out
     assert out.splitlines()[0].startswith("[karen] could not copy: ")
     assert out.splitlines()[1].startswith("[karen] not checked")
+
+
+def test_the_files_beyond_the_named_ones_are_counted_on_the_same_line(
+    capsys: pytest.CaptureFixture[str],
+):
+    inspection = Inspection(Report(items=[item("proven")]), 1, 1, ("a.bin",), 7)
+
+    KarenPrinter().judged(inspection)
+
+    assert capsys.readouterr().out.startswith(
+        "[karen] could not copy: a.bin and 7 more\n"
+    )
+
+
+def test_it_says_when_the_work_is_sent_back(capsys: pytest.CaptureFixture[str]):
+    KarenPrinter().sent_back()
+
+    assert capsys.readouterr().out == "[karen] sent back for one more attempt\n"

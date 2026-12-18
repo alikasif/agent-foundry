@@ -28,9 +28,11 @@ How you report. Finish by calling FINAL(json.dumps(report)) in Python, where rep
 - unrequested: changes nobody asked for. Empty when there are none.
 """
 NOT_SHOWN = f"binary, over {MAX_TEXT_CHARS:,} characters or unreadable"
-
-
 NOT_COPIED = "These files could not be copied, so they are missing from your copy:"
+# All the diffs together stay within this, so that one big change cannot overflow
+# her context, which is sent again with every reply. The rest is named only.
+DIFF_BUDGET = 50_000
+OVER_BUDGET = f"over the {DIFF_BUDGET:,} character limit for all the diffs together"
 
 
 def karen_prompt(network: bool) -> str:
@@ -44,6 +46,7 @@ def inspection_message(
     answer: str,
     changes: list[Change],
     not_copied: Sequence[str] = (),
+    more_not_copied: int = 0,
 ) -> str:
     """What she is sent: the request, the last exchange, the answer and the diff,
     and the files that her copy lacks.
@@ -59,23 +62,40 @@ def inspection_message(
             f"Last answer:\n{fenced(shorten(earlier.answer, EARLIER_LIMIT))}"
         )
     parts.append(f"Answer given to the user:\n{fenced(answer)}")
-    parts.append("Changes:\n" + "\n".join(show_change(change) for change in changes))
+    parts.append("Changes:\n" + show_changes(changes))
     if not_copied:
         names = "\n".join(
             f"- {json.dumps(name, ensure_ascii=False)}" for name in not_copied
         )
+        if more_not_copied:
+            names += f"\nand {more_not_copied} more files, not listed"
         parts.append(f"{NOT_COPIED}\n{names}")
     return clean_text("\n\n".join(parts))
 
 
-def show_change(change: Change) -> str:
+def show_changes(changes: list[Change]) -> str:
+    """Each changed file in turn, with its diff while the budget lasts. Once one diff
+    does not fit, it and all after it are only named."""
+    left = DIFF_BUDGET
+    shown: list[str] = []
+    for change in changes:
+        if change.diff is not None and len(change.diff) > left:
+            left = 0
+            shown.append(show_change(change.path, change.kind, None, OVER_BUDGET))
+            continue
+        left -= len(change.diff or "")
+        shown.append(show_change(change.path, change.kind, change.diff, NOT_SHOWN))
+    return "\n".join(shown)
+
+
+def show_change(path: str, kind: str, diff: str | None, why_not_shown: str) -> str:
     """One changed file: named, then its diff or why there is none."""
-    name = f"{change.kind} file {json.dumps(change.path, ensure_ascii=False)}"
-    if change.diff is not None:
-        return f"{name}:\n{fenced(change.diff, 'diff')}"
-    if change.kind == "deleted":
-        return f"{name}: what it held is not shown ({NOT_SHOWN})"
-    return f"{name}: content not shown ({NOT_SHOWN}); open it in your copy"
+    name = f"{kind} file {json.dumps(path, ensure_ascii=False)}"
+    if diff is not None:
+        return f"{name}:\n{fenced(diff, 'diff')}"
+    if kind == "deleted":
+        return f"{name}: what it held is not shown ({why_not_shown})"
+    return f"{name}: content not shown ({why_not_shown}); open it in your copy"
 
 
 def fenced(text: str, kind: str = "") -> str:

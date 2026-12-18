@@ -230,6 +230,9 @@ class FakeVerdicts:
     def judged(self, inspection: Inspection) -> None:
         self.events.append(("judged", inspection))
 
+    def sent_back(self) -> None:
+        self.events.append(("sent_back",))
+
     def not_checked(self, reason: str) -> None:
         self.events.append(("not_checked", reason))
 

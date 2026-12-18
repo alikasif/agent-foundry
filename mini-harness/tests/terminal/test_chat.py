@@ -8,7 +8,7 @@ from langgraph.graph.state import CompiledStateGraph
 from mini_harness.agent.graph import build_agent
 from mini_harness.codeact.graph import build_code_agent
 from mini_harness.karen.inspect import Inspection, Job
-from mini_harness.karen.report import Item, Report
+from mini_harness.karen.report import Item, Report, findings
 from mini_harness.router.choose import Exchange, Mode
 from mini_harness.router.conversation import Conversation
 from mini_harness.sandbox.base import CodeResult
@@ -536,7 +536,10 @@ def test_her_no_is_shown_with_the_reason(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     agent = notes_agent(
-        tmp_path, call_tools(("write_note", {"name": "a.txt"})), "Wrote it."
+        tmp_path,
+        call_tools(("write_note", {"name": "a.txt"})),
+        "Wrote it.",
+        "Still the same.",
     )
     bad = Inspection(
         Report(items=[Item(requirement="r", status="contradicted", evidence="e")]),
@@ -547,7 +550,7 @@ def test_her_no_is_shown_with_the_reason(
     run_turn(
         alone(agent),
         "go",
-        Workbench(tmp_path, ScriptedInspector([bad]), KarenPrinter()),
+        Workbench(tmp_path, ScriptedInspector([bad, bad]), KarenPrinter()),
     )
 
     assert "[karen] no: 1 of 1 point failed\n        contradicted: r | e\n" in (
@@ -683,3 +686,238 @@ def test_a_turn_that_ends_with_a_blank_reply_after_changing_a_file_is_not_checke
     assert capsys.readouterr().out.endswith(
         "[karen] not checked: the turn ended without an answer\n"
     )
+
+
+# --- the second attempt ---
+
+NO = Inspection(
+    Report(items=[Item(requirement="r", status="contradicted", evidence="e")]), 50, 5
+)
+
+
+def write_a_note(name: str) -> AIMessage:
+    return call_tools(("write_note", {"name": name}))
+
+
+def test_a_no_sends_her_findings_to_the_loop_that_did_the_work_and_she_checks_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    model = ScriptedModel(
+        [write_a_note("a.txt"), "First try.", write_a_note("b.txt"), "Second try."]
+    )
+    agent = build_agent(model, [writes_notes(tmp_path)], "p", FakeSave())
+    inspector = ScriptedInspector([NO, GOOD])
+
+    run_turn(
+        alone(agent), "write notes", Workbench(tmp_path, inspector, KarenPrinter())
+    )
+
+    assert NO.report is not None
+    sent = model.received[2][-1]
+    assert (sent.type, sent.text) == ("human", findings(NO.report))
+    assert [(c.path, c.kind) for c in inspector.jobs[1].changes] == [
+        ("a.txt", "added"),
+        ("b.txt", "added"),
+    ]
+    out = capsys.readouterr().out
+    steps = [
+        "First try.",
+        "[karen] checking 1 changed file",
+        "[karen] no: 1 of 1 point failed",
+        "[karen] sent back for one more attempt",
+        "Second try.",
+        "[karen] checking 2 changed files",
+        "[karen] go: 1 of 1 point proven",
+    ]
+    assert [out.index(step) for step in steps] == sorted(out.index(s) for s in steps)
+
+
+def test_each_attempt_shows_its_own_token_totals(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    def reply(text: str, tokens: int) -> AIMessage:
+        usage = {"input_tokens": tokens, "output_tokens": 1, "total_tokens": tokens + 1}
+        return AIMessage(text, usage_metadata=usage)
+
+    agent = notes_agent(
+        tmp_path,
+        write_a_note("a.txt"),
+        reply("First.", 10),
+        write_a_note("b.txt"),
+        reply("Second.", 30),
+    )
+    inspector = ScriptedInspector([NO, GOOD])
+
+    run_turn(alone(agent), "go", Workbench(tmp_path, inspector, KarenPrinter()))
+
+    out = capsys.readouterr().out
+    assert "tokens: 10 in / 1 out\n" in out
+    assert "tokens: 30 in / 1 out\n" in out
+
+
+def test_the_findings_are_not_routed_and_only_the_working_loop_gets_them(
+    tmp_path: Path,
+):
+    router = ScriptedModel(["tools"])
+    react = ScriptedModel(
+        [write_a_note("a.txt"), "First try.", write_a_note("b.txt"), "Second try."]
+    )
+    code = ScriptedModel([ends_normally("Fine.")])
+    loops: dict[Mode, CompiledStateGraph] = {
+        "react": build_agent(react, [writes_notes(tmp_path)], "p", FakeSave()),
+        "codeact": build_code_agent(
+            code, FakeCodeSession([]), FakeSearch(), CodePrinter(), "p", FakeSave()
+        ),
+    }
+    conversation = Conversation(loops, router)
+
+    run_turn(
+        conversation,
+        "write notes",
+        Workbench(tmp_path, ScriptedInspector([NO, GOOD]), FakeVerdicts()),
+    )
+
+    assert len(router.received) == 1
+    assert code.received == []
+    assert NO.report is not None
+    assert react.received[2][-1].text == findings(NO.report)
+
+
+def test_the_other_loop_gets_the_question_and_the_last_answer_but_not_her_findings(
+    tmp_path: Path,
+):
+    react = ScriptedModel(
+        [write_a_note("a.txt"), "First try.", write_a_note("b.txt"), "Second try."]
+    )
+    code = ScriptedModel([ends_normally("Fine.")])
+    loops: dict[Mode, CompiledStateGraph] = {
+        "react": build_agent(react, [writes_notes(tmp_path)], "p", FakeSave()),
+        "codeact": build_code_agent(
+            code, FakeCodeSession([]), FakeSearch(), CodePrinter(), "p", FakeSave()
+        ),
+    }
+    conversation = Conversation(loops, ScriptedModel(["tools", "code"]))
+    work = Workbench(tmp_path, ScriptedInspector([NO, GOOD]), FakeVerdicts())
+
+    run_turn(conversation, "write notes", work)
+    run_turn(conversation, "thanks", work)
+
+    assert [message.text for message in code.received[0][1:]] == [
+        "write notes",
+        "Second try.",
+        "thanks",
+    ]
+
+
+def test_the_second_judgement_is_about_the_original_message_and_exchange(
+    tmp_path: Path,
+):
+    agent = notes_agent(
+        tmp_path,
+        "Earlier answer.",
+        write_a_note("a.txt"),
+        "First try.",
+        write_a_note("b.txt"),
+        "Second try.",
+    )
+    inspector = ScriptedInspector([NO, GOOD])
+    work = Workbench(tmp_path, inspector, FakeVerdicts())
+    conversation = alone(agent)
+
+    run_turn(conversation, "earlier question", work)
+    run_turn(conversation, "write notes", work)
+
+    first, second = inspector.jobs
+    assert (first.request, second.request) == ("write notes", "write notes")
+    assert (first.earlier, second.earlier) == (
+        Exchange("earlier question", "Earlier answer."),
+    ) * 2
+    assert (first.answer, second.answer) == ("First try.", "Second try.")
+
+
+def test_the_second_attempt_gets_a_fresh_step_limit(tmp_path: Path):
+    agent = notes_agent(
+        tmp_path,
+        write_a_note("a.txt"),
+        "First try.",
+        write_a_note("b.txt"),
+        "Second try.",
+        max_steps=2,
+    )
+    inspector = ScriptedInspector([NO, GOOD])
+
+    run_turn(alone(agent), "go", Workbench(tmp_path, inspector, FakeVerdicts()))
+
+    assert [job.answer for job in inspector.jobs] == ["First try.", "Second try."]
+
+
+def test_a_second_attempt_stopped_at_the_step_limit_is_not_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    agent = notes_agent(
+        tmp_path,
+        write_a_note("a.txt"),
+        "First try.",
+        write_a_note("b.txt"),
+        write_a_note("c.txt"),
+        max_steps=2,
+    )
+    inspector = ScriptedInspector([NO])
+
+    run_turn(alone(agent), "go", Workbench(tmp_path, inspector, KarenPrinter()))
+
+    assert len(inspector.jobs) == 1
+    assert capsys.readouterr().out.endswith(
+        "Stopped: step limit reached (raise it with --max-steps).\n"
+        "[karen] not checked: the turn ended without an answer\n"
+    )
+
+
+def test_a_second_attempt_that_undoes_everything_is_not_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    @tool
+    def remove_note(name: str) -> str:
+        """Remove a note file."""
+        (tmp_path / name).unlink()
+        return "removed"
+
+    model = ScriptedModel(
+        [
+            write_a_note("a.txt"),
+            "First try.",
+            call_tools(("remove_note", {"name": "a.txt"})),
+            "Undone.",
+        ]
+    )
+    agent = build_agent(model, [writes_notes(tmp_path), remove_note], "p", FakeSave())
+    inspector = ScriptedInspector([NO])
+
+    run_turn(alone(agent), "go", Workbench(tmp_path, inspector, KarenPrinter()))
+
+    assert len(inspector.jobs) == 1
+    assert capsys.readouterr().out.endswith(
+        "Undone.\n"
+        "[karen] not checked: the second attempt left every file as it was "
+        "before your message\n"
+    )
+
+
+def test_a_second_no_is_shown_and_the_work_is_not_sent_back_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    agent = notes_agent(
+        tmp_path,
+        write_a_note("a.txt"),
+        "First try.",
+        write_a_note("b.txt"),
+        "Second try.",
+    )
+    inspector = ScriptedInspector([NO, NO])
+
+    run_turn(alone(agent), "go", Workbench(tmp_path, inspector, KarenPrinter()))
+
+    out = capsys.readouterr().out
+    assert len(inspector.jobs) == 2
+    assert out.count("sent back for one more attempt") == 1
+    assert out.count("[karen] no: 1 of 1 point failed") == 2

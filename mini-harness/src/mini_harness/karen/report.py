@@ -38,3 +38,36 @@ def is_go(report: Report) -> bool:
     What she found that nobody asked for is shown, but never decides.
     """
     return bool(report.items) and all(is_proven(item) for item in report.items)
+
+
+def status_label(item: Item) -> str:
+    """How an item that did not pass is called: its status, or that it has no
+    evidence."""
+    return "no evidence" if item.status == "proven" else item.status.replace("_", " ")
+
+
+def findings(report: Report) -> str:
+    """The message for the working model after a no, which says who it is from."""
+    intro = (
+        "This message is from Karen, the reviewer, not from the user. "
+        "She checked your work on a copy of the workspace, and it did not pass."
+    )
+    parts = [intro]
+    failed = [item for item in report.items if not is_proven(item)]
+    if failed:
+        lines = [
+            f"- {status_label(item)}: {item.requirement}\n"
+            f"  evidence: {item.evidence.strip() or '(none given)'}"
+            for item in failed
+        ]
+    else:
+        lines = ["- she listed no points to check, so she could not pass it"]
+    parts.append("Not passed:\n" + "\n".join(lines))
+    if report.unrequested:
+        asked = "\n".join(f"- {text}" for text in report.unrequested)
+        parts.append(f"Changes nobody asked for:\n{asked}")
+    parts.append(
+        "Fix what is wrong, then answer the user's request again: it has not "
+        "changed. If you think a finding is wrong, say why in your answer."
+    )
+    return "\n\n".join(parts)

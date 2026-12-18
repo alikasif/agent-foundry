@@ -36,19 +36,27 @@ def run_turn(conversation: Conversation, text: str, work: Workbench) -> None:
         renderer.routed(choice)
     before = take_snapshot(work.root)
     earlier = conversation.last
-    last_message = send(conversation, choice.mode, text, renderer)
-    # A loop ends on the model's answer, unless the step limit cut it short.
-    renderer.turn_done(stopped_at_limit=not isinstance(last_message, AIMessage))
+    show_turn(conversation, choice.mode, text, renderer)
     check_work(
         work.root,
         before,
         text,
         earlier,
         lambda: conversation.answer(choice.mode),
+        lambda message: show_turn(conversation, choice.mode, message, Renderer()),
         work.inspector,
         work.verdicts,
     )
     conversation.finish(choice.mode, text)
+
+
+def show_turn(
+    conversation: Conversation, mode: Mode, text: str, renderer: Renderer
+) -> None:
+    """Give a message to the loop `mode`, print its steps, then the turn's totals."""
+    last_message = send(conversation, mode, text, renderer)
+    # A loop ends on the model's answer, unless the step limit cut it short.
+    renderer.turn_done(stopped_at_limit=not isinstance(last_message, AIMessage))
 
 
 def send(

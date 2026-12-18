@@ -451,9 +451,10 @@ def test_a_long_list_of_files_that_could_not_be_copied_is_cut_and_says_how_many(
     with copy_workspace(tmp_path) as made:
         pass
 
-    assert len(made.not_copied) == MAX_NAMED + 1
+    assert len(made.not_copied) == MAX_NAMED
     assert made.not_copied[0] == "locked00"
-    assert made.not_copied[-1] == "... and 5 more"
+    assert made.not_copied[-1] == f"locked{MAX_NAMED - 1:02}"
+    assert made.more_not_copied == 5
 
 
 def test_a_workspace_that_holds_the_temp_folder_is_not_copied_into_itself(
@@ -490,7 +491,7 @@ def test_files_that_could_not_be_copied_are_named_to_her_and_shown_to_the_user(
 
     inspection = karen_with(tmp_path, model, docker, monkeypatch).inspect(job())
 
-    assert inspection.not_copied == ("locked",)
+    assert (inspection.not_copied, inspection.more_not_copied) == (("locked",), 0)
     assert inspection.report == GOOD_REPORT
     assert model.received[0][1].text == inspection_message(
         job().request, None, "Done.", job().changes, ("locked",)
@@ -507,4 +508,4 @@ def test_a_clean_copy_leaves_nothing_to_report(
         tmp_path, ScriptedModel([RUN_FINAL]), docker, monkeypatch
     ).inspect(job())
 
-    assert inspection.not_copied == ()
+    assert (inspection.not_copied, inspection.more_not_copied) == ((), 0)

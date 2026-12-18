@@ -2,7 +2,14 @@ import json
 
 import pytest
 
-from mini_harness.karen.report import Item, Report, is_go, is_proven, read_report
+from mini_harness.karen.report import (
+    Item,
+    Report,
+    findings,
+    is_go,
+    is_proven,
+    read_report,
+)
 
 
 def item(status: str = "proven", evidence: str = "ran it, saw 42") -> Item:
@@ -81,3 +88,42 @@ def test_unrequested_may_be_left_out():
 )
 def test_a_missing_or_malformed_report_is_none(final: str | None):
     assert read_report(final) is None
+
+
+def test_findings_say_they_are_from_karen_and_not_the_user_and_list_what_failed():
+    report = Report(
+        items=[
+            item("proven"),
+            item("contradicted", evidence="slugify('A, b!') -> 'a,-b!'"),
+            Item(requirement="tests would catch it", status="not_proven", evidence="x"),
+            item("proven", evidence="  "),
+        ],
+        unrequested=["deleted notes.txt"],
+    )
+
+    assert findings(report) == (
+        "This message is from Karen, the reviewer, not from the user. "
+        "She checked your work on a copy of the workspace, and it did not pass.\n"
+        "\n"
+        "Not passed:\n"
+        "- contradicted: prints 42\n"
+        "  evidence: slugify('A, b!') -> 'a,-b!'\n"
+        "- not proven: tests would catch it\n"
+        "  evidence: x\n"
+        "- no evidence: prints 42\n"
+        "  evidence: (none given)\n"
+        "\n"
+        "Changes nobody asked for:\n"
+        "- deleted notes.txt\n"
+        "\n"
+        "Fix what is wrong, then answer the user's request again: it has not "
+        "changed. If you think a finding is wrong, say why in your answer."
+    )
+
+
+def test_findings_leave_out_the_part_on_unrequested_changes_when_there_are_none():
+    assert "nobody asked for" not in findings(Report(items=[item("not_proven")]))
+
+
+def test_findings_for_a_report_with_no_points_say_so():
+    assert "listed no points" in findings(Report(items=[]))

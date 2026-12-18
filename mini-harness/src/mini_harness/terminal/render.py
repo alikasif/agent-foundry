@@ -8,7 +8,7 @@ from langchain_core.outputs import ChatGenerationChunk, GenerationChunk
 
 from mini_harness.karen.changes import Change
 from mini_harness.karen.inspect import Inspection
-from mini_harness.karen.report import Item, Report, is_go, is_proven
+from mini_harness.karen.report import Item, Report, is_go, is_proven, status_label
 from mini_harness.router.choose import Choice
 from mini_harness.sandbox.base import CodeResult
 
@@ -211,8 +211,10 @@ class KarenPrinter:
 
     def judged(self, inspection: Inspection) -> None:
         if inspection.not_copied:
-            names = one_line(", ".join(inspection.not_copied), FINDING_WIDTH)
-            print(f"{KAREN}could not copy: {names}")
+            names = ", ".join(inspection.not_copied)
+            if inspection.more_not_copied:
+                names += f" and {inspection.more_not_copied} more"
+            print(f"{KAREN}could not copy: {one_line(names, FINDING_WIDTH)}")
         if inspection.report is None:
             print(f"{KAREN}not checked: she gave no usable report")
         else:
@@ -222,6 +224,9 @@ class KarenPrinter:
                 f"karen tokens: {inspection.input_tokens:,} in "
                 f"/ {inspection.output_tokens:,} out"
             )
+
+    def sent_back(self) -> None:
+        print(f"{KAREN}sent back for one more attempt")
 
     def not_checked(self, reason: str) -> None:
         print(f"{KAREN}not checked: {reason}")
@@ -254,13 +259,9 @@ def print_verdict(report: Report) -> None:
     else:
         print(f"{KAREN}no: {len(failed)} of {points} failed")
     for item in failed:
-        print(f"{KAREN_INDENT}{finding_label(item)}: {finding_text(item)}")
+        print(f"{KAREN_INDENT}{status_label(item)}: {finding_text(item)}")
     for text in report.unrequested:
         print(f"{KAREN_INDENT}unrequested: {one_line(text, FINDING_WIDTH)}")
-
-
-def finding_label(item: Item) -> str:
-    return "no evidence" if item.status == "proven" else item.status.replace("_", " ")
 
 
 def finding_text(item: Item) -> str:
