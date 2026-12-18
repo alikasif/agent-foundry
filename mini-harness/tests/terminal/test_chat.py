@@ -669,3 +669,17 @@ def test_ctrl_c_during_an_inspection_ends_the_turn(tmp_path: Path):
 
     with pytest.raises(KeyboardInterrupt):
         run_turn(alone(agent), "go", Workbench(tmp_path, Interrupted(), FakeVerdicts()))
+
+
+def test_a_turn_that_ends_with_a_blank_reply_after_changing_a_file_is_not_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    agent = notes_agent(tmp_path, call_tools(("write_note", {"name": "a.txt"})), "  ")
+    inspector = ScriptedInspector([])
+
+    run_turn(alone(agent), "go", Workbench(tmp_path, inspector, KarenPrinter()))
+
+    assert inspector.jobs == []
+    assert capsys.readouterr().out.endswith(
+        "[karen] not checked: the turn ended without an answer\n"
+    )

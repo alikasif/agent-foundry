@@ -652,3 +652,28 @@ def test_a_long_finding_is_cut_to_one_line(capsys: pytest.CaptureFixture[str]):
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 3
     assert len(lines[1]) < 250
+
+
+def test_files_that_could_not_be_copied_are_named_on_one_line(
+    capsys: pytest.CaptureFixture[str],
+):
+    inspection = Inspection(Report(items=[item("proven")]), 1, 1, ("a.bin", "sub"))
+
+    KarenPrinter().judged(inspection)
+
+    assert capsys.readouterr().out.startswith(
+        "[karen] could not copy: a.bin, sub\n[karen] go:"
+    )
+
+
+def test_names_of_files_that_could_not_be_copied_cannot_carry_terminal_commands(
+    capsys: pytest.CaptureFixture[str],
+):
+    nasty = "\x1b[2Kevil\nname"
+
+    KarenPrinter().judged(Inspection(None, 1, 1, (nasty,)))
+
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert out.splitlines()[0].startswith("[karen] could not copy: ")
+    assert out.splitlines()[1].startswith("[karen] not checked")

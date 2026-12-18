@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Sequence
 
 from mini_harness.agent.steps import shorten
 from mini_harness.agent.text import clean_text
@@ -26,9 +27,10 @@ How you report. Finish by calling FINAL(json.dumps(report)) in Python, where rep
 - not_proven: you could not find out; evidence is what you tried.
 - unrequested: changes nobody asked for. Empty when there are none.
 """
-NOT_SHOWN = (
-    f"binary, over {MAX_TEXT_CHARS:,} characters or unreadable"  # as in changes.py
-)
+NOT_SHOWN = f"binary, over {MAX_TEXT_CHARS:,} characters or unreadable"
+
+
+NOT_COPIED = "These files could not be copied, so they are missing from your copy:"
 
 
 def karen_prompt(network: bool) -> str:
@@ -37,9 +39,14 @@ def karen_prompt(network: bool) -> str:
 
 
 def inspection_message(
-    request: str, earlier: Exchange | None, answer: str, changes: list[Change]
+    request: str,
+    earlier: Exchange | None,
+    answer: str,
+    changes: list[Change],
+    not_copied: Sequence[str] = (),
 ) -> str:
-    """What she is sent: the request, the last exchange, the answer and the diff.
+    """What she is sent: the request, the last exchange, the answer and the diff,
+    and the files that her copy lacks.
 
     Each text is fenced, and each file name is quoted, so that nothing in them can
     pass for a part of the message.
@@ -53,6 +60,11 @@ def inspection_message(
         )
     parts.append(f"Answer given to the user:\n{fenced(answer)}")
     parts.append("Changes:\n" + "\n".join(show_change(change) for change in changes))
+    if not_copied:
+        names = "\n".join(
+            f"- {json.dumps(name, ensure_ascii=False)}" for name in not_copied
+        )
+        parts.append(f"{NOT_COPIED}\n{names}")
     return clean_text("\n\n".join(parts))
 
 

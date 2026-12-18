@@ -106,3 +106,21 @@ def test_a_lone_surrogate_in_a_name_is_replaced_so_the_message_can_be_sent():
 
     message.encode("utf-8")
     assert "a\ufffd.txt" in message
+
+
+def test_files_that_could_not_be_copied_are_named_after_the_changes():
+    message = inspection_message(
+        "go", None, "ok", [Change("a.txt", "added", "+x")], ("data.bin", 'we"ird\nname')
+    )
+
+    assert message.endswith(
+        "\n\nThese files could not be copied, so they are missing from your copy:\n"
+        '- "data.bin"\n'
+        '- "we\\"ird\\nname"'
+    )
+
+
+def test_no_such_part_when_every_file_was_copied():
+    message = inspection_message("go", None, "ok", [], ())
+
+    assert "could not be copied" not in message

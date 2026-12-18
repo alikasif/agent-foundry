@@ -1,7 +1,8 @@
 import shutil
 from collections.abc import Generator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
@@ -25,6 +26,7 @@ from mini_harness.workspace.paths import Workspace, is_link
 MAX_STEPS = 20  # replies in one inspection; running out counts as no report
 ATTEMPTS = 2  # one try, and one more if she gave no usable report
 SAVED_OUTPUTS = ".mini-harness"  # not copied: she does not need them
+MAX_NAMED = 20  # files that could not be copied are named up to this many
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class Inspection:
     report: Report | None  # None when she gave none, twice
     input_tokens: int
     output_tokens: int
+    not_copied: tuple[str, ...] = ()  # what her last copy lacked, as in WorkspaceCopy
 
 
 class Inspector(Protocol):
@@ -89,23 +92,29 @@ class Karen:
 
     def inspect(self, job: Job) -> Inspection:
         """Ask her for a report, and once more, from scratch, if it is not usable."""
-        message = inspection_message(job.request, job.earlier, job.answer, job.changes)
-        report, input_tokens, output_tokens = None, 0, 0
+        report, not_copied = None, ()
+        input_tokens, output_tokens = 0, 0
         for _ in range(ATTEMPTS):
-            report, history = self._try_once(message)
+            report, history, not_copied = self._try_once(job)
             used_in, used_out = tokens_used(history)
             input_tokens += used_in
             output_tokens += used_out
             if report is not None:
                 break
-        return Inspection(report, input_tokens, output_tokens)
+        return Inspection(report, input_tokens, output_tokens, not_copied)
 
-    def _try_once(self, message: str) -> tuple[Report | None, list[BaseMessage]]:
-        """One CodeAct loop on a new copy. Her report, and the whole history."""
+    def _try_once(
+        self, job: Job
+    ) -> tuple[Report | None, list[BaseMessage], tuple[str, ...]]:
+        """One CodeAct loop on a new copy. Her report, the history, and what the
+        copy lacked."""
         with (
             copy_workspace(self._root) as copy,
-            docker_code_session(copy, self._image, self._network) as session,
+            docker_code_session(copy.folder, self._image, self._network) as session,
         ):
+            message = inspection_message(
+                job.request, job.earlier, job.answer, job.changes, copy.not_copied
+            )
             recorder = Recorder(session)
             agent = build_code_agent(
                 self._model,
@@ -113,13 +122,13 @@ class Karen:
                 self._search,
                 self._progress,
                 karen_prompt(self._network),
-                OutputStore(Workspace(copy)).save,
+                OutputStore(Workspace(copy.folder)).save,
                 MAX_STEPS,
             )
             config: RunnableConfig = {"configurable": {"thread_id": "karen"}}
             agent.invoke({"messages": [HumanMessage(message)]}, config)
             history = agent.get_state(config).values["messages"]
-        return read_report(recorder.final), history
+        return read_report(recorder.final), history, copy.not_copied
 
 
 def tokens_used(history: list[BaseMessage]) -> tuple[int, int]:
@@ -132,26 +141,53 @@ def tokens_used(history: list[BaseMessage]) -> tuple[int, int]:
     )
 
 
+@dataclass(frozen=True)
+class WorkspaceCopy:
+    folder: Path
+    # What could not be copied (unreadable, locked, no room), by path in the
+    # workspace. Cut to MAX_NAMED names, then a last entry says how many more.
+    not_copied: tuple[str, ...]
+
+
 @contextmanager
-def copy_workspace(root: Path) -> Generator[Path]:
+def copy_workspace(root: Path) -> Generator[WorkspaceCopy]:
     """Copy the files under `root` to a temporary folder, and remove it on exit.
 
     Links and junctions are not followed or copied, and neither are saved outputs.
-    A file or folder that cannot be read is left out.
+    What cannot be copied is left out and named in the result.
     """
     # Files made in a Linux container belong to root, so removing the copy can fail
     # for some of them. The plan accepts that they stay until the system clears them.
     with TemporaryDirectory(prefix="karen-", ignore_cleanup_errors=True) as folder:
-        # Whatever cannot be read, copytree copies the rest and then reports it. She
-        # is still told which files changed, and finds that she cannot open them.
-        with suppress(shutil.Error):
+        destination = Path(folder)
+        failures: list[tuple[str, str, str]] = []
+        try:
             shutil.copytree(
-                root, folder, ignore=skip_links_and_outputs, dirs_exist_ok=True
+                root,
+                destination,
+                ignore=partial(skip_names, destination=destination),
+                dirs_exist_ok=True,
             )
-        yield Path(folder)
+        except shutil.Error as error:  # it copied the rest first, then reports these
+            failures = error.args[0]
+        yield WorkspaceCopy(destination, name_failures(root, failures))
 
 
-def skip_links_and_outputs(folder: str, names: list[str]) -> set[str]:
+def name_failures(root: Path, failures: list[tuple[str, str, str]]) -> tuple[str, ...]:
+    """The workspace paths of the failed copies, sorted, cut to MAX_NAMED."""
+    paths = sorted({Path(path).relative_to(root).as_posix() for path, _, _ in failures})
+    if len(paths) <= MAX_NAMED:
+        return tuple(paths)
+    return (*paths[:MAX_NAMED], f"... and {len(paths) - MAX_NAMED} more")
+
+
+def skip_names(folder: str, names: list[str], destination: Path) -> set[str]:
+    """What copytree leaves out: links, saved outputs, and the copy itself, which
+    is inside the workspace when the workspace holds the temporary folder."""
     return {
-        name for name in names if name == SAVED_OUTPUTS or is_link(Path(folder, name))
+        name
+        for name in names
+        if name == SAVED_OUTPUTS
+        or is_link(Path(folder, name))
+        or (name == destination.name and Path(folder, name).samefile(destination))
     }

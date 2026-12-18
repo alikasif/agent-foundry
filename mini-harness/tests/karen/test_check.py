@@ -135,3 +135,14 @@ def test_the_answer_is_asked_for_only_when_files_changed(tmp_path: Path):
     )
 
     assert asked == []
+
+
+def test_a_blank_answer_is_no_answer_so_she_is_not_called(tmp_path: Path):
+    before = take_snapshot(tmp_path)
+    (tmp_path / "a.txt").write_text("a")
+    inspector, verdicts = ScriptedInspector([]), FakeVerdicts()
+
+    check(tmp_path, before, inspector, verdicts, answer="")
+
+    assert inspector.jobs == []
+    assert verdicts.events == [("not_checked", "the turn ended without an answer")]

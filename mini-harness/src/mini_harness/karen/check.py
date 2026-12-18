@@ -35,7 +35,7 @@ def check_work(
     if not changes:
         return
     final_answer = answer()
-    if final_answer is None:
+    if not final_answer:  # None when the loop was cut short, or a blank reply
         verdicts.not_checked("the turn ended without an answer")
         return
     verdicts.checking(changes)

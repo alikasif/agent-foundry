@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from mini_harness.codeact.prompt import code_prompt
 from mini_harness.karen import inspect as karen_inspect
 from mini_harness.karen.changes import Change
 from mini_harness.karen.inspect import (
+    MAX_NAMED,
     MAX_STEPS,
     Inspection,
     Job,
@@ -325,7 +327,8 @@ def test_a_copy_has_the_files_and_changes_to_it_do_not_reach_the_original(
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "b.txt").write_text("b")
 
-    with copy_workspace(tmp_path) as copy:
+    with copy_workspace(tmp_path) as made:
+        copy = made.folder
         assert (copy / "a.txt").read_text() == "original"
         assert (copy / "sub" / "b.txt").read_text() == "b"
         (copy / "a.txt").write_text("changed")
@@ -334,6 +337,7 @@ def test_a_copy_has_the_files_and_changes_to_it_do_not_reach_the_original(
     assert (tmp_path / "a.txt").read_text() == "original"
     assert (tmp_path / "sub" / "b.txt").exists()
     assert not copy.exists()
+    assert made.not_copied == ()
 
 
 def test_links_are_neither_followed_nor_copied(tmp_path: Path):
@@ -345,8 +349,8 @@ def test_links_are_neither_followed_nor_copied(tmp_path: Path):
     (workspace / "a.txt").write_text("a")
     make_folder_link(workspace / "link", outside)
 
-    with copy_workspace(workspace) as copy:
-        names = sorted(path.name for path in copy.rglob("*"))
+    with copy_workspace(workspace) as made:
+        names = sorted(path.name for path in made.folder.rglob("*"))
 
     assert names == ["a.txt"]
 
@@ -362,8 +366,8 @@ def test_a_file_link_is_not_copied(tmp_path: Path):
     except OSError:
         pytest.skip("this system does not allow file links")
 
-    with copy_workspace(workspace) as copy:
-        assert sorted(path.name for path in copy.iterdir()) == ["a.txt"]
+    with copy_workspace(workspace) as made:
+        assert sorted(path.name for path in made.folder.iterdir()) == ["a.txt"]
 
 
 @contextmanager
@@ -400,8 +404,9 @@ def test_a_file_that_cannot_be_read_is_left_out_and_the_rest_is_copied(
     (tmp_path / "locked.txt").write_text("x")
     (tmp_path / "fine.txt").write_text("y")
 
-    with unreadable(tmp_path / "locked.txt"), copy_workspace(tmp_path) as copy:
-        assert sorted(path.name for path in copy.iterdir()) == ["fine.txt"]
+    with unreadable(tmp_path / "locked.txt"), copy_workspace(tmp_path) as made:
+        assert sorted(path.name for path in made.folder.iterdir()) == ["fine.txt"]
+        assert made.not_copied == ("locked.txt",)
 
 
 def test_a_folder_that_cannot_be_listed_is_left_out_and_the_rest_is_copied(
@@ -421,7 +426,85 @@ def test_a_folder_that_cannot_be_listed_is_left_out_and_the_rest_is_copied(
 
     monkeypatch.setattr(os, "scandir", scandir)
 
-    with copy_workspace(tmp_path) as copy:
+    with copy_workspace(tmp_path) as made:
+        copy = made.folder
         names = sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*"))
 
     assert names == ["fine.txt", "open", "open/inside.txt"]
+    assert made.not_copied == ("locked",)
+
+
+def test_a_long_list_of_files_that_could_not_be_copied_is_cut_and_says_how_many(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    for number in range(MAX_NAMED + 5):
+        (tmp_path / f"locked{number:02}").mkdir()
+    real_scandir = os.scandir
+
+    def scandir(path):
+        if os.path.basename(path).startswith("locked"):
+            raise PermissionError("denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+    with copy_workspace(tmp_path) as made:
+        pass
+
+    assert len(made.not_copied) == MAX_NAMED + 1
+    assert made.not_copied[0] == "locked00"
+    assert made.not_copied[-1] == "... and 5 more"
+
+
+def test_a_workspace_that_holds_the_temp_folder_is_not_copied_into_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "a.txt").write_text("a")
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
+
+    with copy_workspace(tmp_path) as made:
+        names = sorted(
+            path.relative_to(made.folder).as_posix() for path in made.folder.rglob("*")
+        )
+
+    assert names == ["a.txt", "tmp"]
+    assert made.not_copied == ()
+
+
+def test_files_that_could_not_be_copied_are_named_to_her_and_shown_to_the_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "fine.txt").write_text("z")
+    real_scandir = os.scandir
+
+    def scandir(path):
+        if os.path.basename(path) == "locked":
+            raise PermissionError("denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    model = ScriptedModel([RUN_FINAL])
+    docker = FakeDocker([[gives(GOOD)]])
+
+    inspection = karen_with(tmp_path, model, docker, monkeypatch).inspect(job())
+
+    assert inspection.not_copied == ("locked",)
+    assert inspection.report == GOOD_REPORT
+    assert model.received[0][1].text == inspection_message(
+        job().request, None, "Done.", job().changes, ("locked",)
+    )
+    assert "could not be copied" in model.received[0][1].text
+
+
+def test_a_clean_copy_leaves_nothing_to_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    docker = FakeDocker([[gives(GOOD)]])
+
+    inspection = karen_with(
+        tmp_path, ScriptedModel([RUN_FINAL]), docker, monkeypatch
+    ).inspect(job())
+
+    assert inspection.not_copied == ()
