@@ -28,6 +28,7 @@ How you report. Finish by calling FINAL(json.dumps(report)) in Python, where rep
 - unrequested: changes nobody asked for. Empty when there are none.
 """
 NOT_SHOWN = f"binary, over {MAX_TEXT_CHARS:,} characters or unreadable"
+
 NOT_COPIED = "These files could not be copied, so they are missing from your copy:"
 # All the diffs together stay within this, so that one big change cannot overflow
 # her context, which is sent again with every reply. The rest is named only.
