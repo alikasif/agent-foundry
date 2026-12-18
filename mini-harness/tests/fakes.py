@@ -7,6 +7,8 @@ from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 
+from mini_harness.karen.changes import Change
+from mini_harness.karen.inspect import Inspection, Job
 from mini_harness.sandbox.base import CodeResult, CommandResult, Search, SearchReply
 
 
@@ -192,3 +194,38 @@ def call_tools(*calls: tuple[str, dict[str, Any]]) -> AIMessage:
         ],
         response_metadata=finished_with("tool_calls"),
     )
+
+
+class ScriptedInspector:
+    """An inspector that returns the given inspections in order, and records its jobs."""
+
+    def __init__(self, inspections: list[Inspection]) -> None:
+        self._inspections = list(inspections)
+        self.jobs: list[Job] = []
+
+    def inspect(self, job: Job) -> Inspection:
+        self.jobs.append(job)
+        return self._inspections.pop(0)
+
+
+class NoInspector:
+    """An inspector for a turn in which no file changes: it must not be called."""
+
+    def inspect(self, job: Job) -> Inspection:
+        raise AssertionError(f"she should not have been called: {job}")
+
+
+class FakeVerdicts:
+    """Verdicts that record what they were told, as (event, details...)."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[Any, ...]] = []
+
+    def checking(self, changes: list[Change]) -> None:
+        self.events.append(("checking", changes))
+
+    def judged(self, inspection: Inspection) -> None:
+        self.events.append(("judged", inspection))
+
+    def not_checked(self, reason: str) -> None:
+        self.events.append(("not_checked", reason))
