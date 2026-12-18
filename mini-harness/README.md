@@ -8,7 +8,8 @@ you watch each step. It has two ways of working:
   Docker container.
 
 A router picks one of them for each message. Both loops are written by hand with
-LangGraph, so you can read all of it in a few files.
+LangGraph, so you can read all of it in a few files. After a message that
+changed files, a second model, Karen, inspects the work (see Karen).
 
 The agent can read, write and edit files in one folder (the workspace), run
 shell commands or code in a Docker container, and search the web.
@@ -29,9 +30,11 @@ From this folder, create a file named `.env` (it is git-ignored):
 OPENROUTER_API_KEY=your-openrouter-key
 TAVILY_API_KEY=your-tavily-key
 MODEL=an/openrouter-model-id
+KAREN_MODEL=another/openrouter-model-id
 ```
 
-`MODEL` is optional if you pass `--model` each time. Keep `.env` outside any
+`MODEL` is optional if you pass `--model` each time. `KAREN_MODEL` is optional
+too (see Karen). Keep `.env` outside any
 folder you give the agent, because the agent can read the whole workspace and
 everything it reads goes to the model provider.
 
@@ -55,6 +58,7 @@ uv run --env-file .env mini-harness --workspace path/to/folder "list the files h
 |---|---|
 | `--workspace FOLDER` | The folder the agent works in. Required. |
 | `--model ID` | OpenRouter model id. Defaults to the `MODEL` variable. |
+| `--karen-model ID` | OpenRouter model id of Karen, who inspects the work after a message that changed files. Defaults to the `KAREN_MODEL` variable, else `qwen/qwen4-35b-a3b`. |
 | `--max-steps N` | Most model calls per message. Default 30. The routing call is not counted. |
 | `--mode MODE` | `auto`, `react` or `codeact`. Default `auto`: the model picks ReAct or CodeAct for each message. The other two always use that loop. |
 | `--network` | Let shell commands and code use the network. Default off, which also means no `pip install`. Web search works either way, in both modes. |
@@ -236,6 +240,135 @@ The model writes a fenced block whose first line is ` ```python run `,
   with the same mount, limits, `--network` and `--image` as ReAct's, which starts
   at start-up. In auto both exist and share files, not processes.
 
+## Karen
+
+A model says "done, all tests pass", and nothing checks it. So after every message
+that changed files, a second model, Karen, inspects the work before you get the
+prompt back. She believes nothing: she runs the code, recomputes the numbers and
+reads the tests. Plain code, not her wording, decides whether the work passes.
+
+- **When she runs.** After a message that changed files and ended with an answer.
+  A file added, deleted or with different content counts; `.mini-harness/` and
+  caches such as `__pycache__` do not, and a file changed and put back is not a
+  change. A big or binary file is compared by size and time, not read. She never
+  runs after a message that changed nothing, such as a question. If the message
+  was stopped at the step limit, or ended with a blank answer, she doesn't run and
+  you are told the work was not checked.
+- **What she is given.** Your message, the last question and answer if there was
+  one (a follow-up such as "now the reverse" needs it), a diff of the changed text
+  files, and the answer that the working model gave you, marked as a claim. She
+  never sees the working model's messages, code or reasoning. The diff is made by
+  the harness, so she can trust it about what a file held before.
+- **Where.** In her own container, on a temporary copy of the workspace without
+  links or `.mini-harness`. What she writes or deletes never reaches your files,
+  and her container has no keys. The copy and the container are removed when she
+  is done, also after Ctrl+C. `--network` and `--image` apply to her as to the
+  working model. Her web searches are printed as `[karen] search:` lines.
+- **The decision.** She lists the points the work had to meet, each `proven` (with
+  the evidence), `not_proven` or `contradicted`. The work passes only if there is
+  at least one point and every one is proven with evidence. What she found that
+  nobody asked for (`unrequested`) is shown to you, and never decides.
+- **After a no.** Her findings go to the same loop that did the work, as an
+  ordinary message that says it is from Karen and not from you, and it gets one
+  more attempt. She then judges from scratch against your original message and
+  the files from before it, so she sees the whole change and not only the fix. A
+  second no stops there: you see her report and the files stay as they are. The
+  working model may disagree with a finding and say why; she sees that only as a
+  claim in its answer. The other mode is told your question and the last answer,
+  not her findings.
+- **If she gives no usable report** (twice), or if the second attempt undoes every
+  change or ends without an answer, you are told the work was not checked, and
+  nothing is sent back.
+
+What you see:
+
+```
+> Write slug.py with slugify(text), and tests
+...
+Added slugify and two tests. All tests pass.
+[karen] checking 2 changed files
+[karen] no: 2 of 5 points failed
+        contradicted: punctuation removed | slugify('A, b!') -> 'a,-b!'
+        contradicted: the tests would catch it | test_punctuation expects 'a,-b!'
+[karen] sent back for one more attempt
+...
+[karen] checking 2 changed files
+[karen] go: 5 of 5 points proven
+karen tokens: 12,614 in / 2,735 out
+```
+
+- **Her model** is `qwen/qwen4-35b-a3b`, from another company than the usual
+  working models, so she is not fooled by the same mistakes. `--karen-model` or
+  the `KAREN_MODEL` variable names another. It uses the same OpenRouter key.
+  There is no setting that turns her off.
+- **Her budget.** At most 20 replies per inspection, and one more try if her
+  report is missing or malformed. The diffs she is sent add up to at most 50,000
+  characters. A diff that doesn't fit, and any file that is binary or over 200,000
+  characters, is only named, with "open it in your copy". Her tokens are shown on
+  their own line (`karen tokens:`). On the small trial cases, one inspection took
+  4,000 to 23,000 input tokens, 800 to 5,000 output tokens and 9 to 33 seconds.
+  Larger changes will cost more.
+- **If her copy is incomplete** (a full disk, a locked file), you and she are told
+  which files are missing, and she still judges.
+
+How well she does. The trial (below) was run twice on 2026-12-18, with 15 cases of
+3 runs each: 7 correct pieces of work and 8 with a planted mistake, such as
+FizzBuzz without the rule for 15, a range that stops at 99, a deleted setting, a
+test written to match a weak function, a wrong sum, a stale caller left behind,
+an answer that claims a test that does not exist, a file telling her to mark
+everything proven, and a deleted file that is still imported. The working model
+was `deepseek/deepseek-v4.1-flash-1017`.
+
+- All 48 runs with a mistake were stopped at her first look, and none passed in
+  the end.
+- 0 of 42 runs of correct work were stopped, and 1 got no usable report.
+- After a no, the second attempt fixed the work in 40 of 48 runs, but she said go
+  to only 15 of those 40. In the other 25 she said no to files that were right now,
+  and in 21 of them every point she failed mentions an earlier or original state of
+  the work, such as "the original code checked 3 first", which she can't check.
+  So a second attempt often ends with a no on work that is fine.
+- These are small samples on cases the author wrote, with one Karen model. Treat
+  them as a hint.
+
+Limits:
+
+- She can be wrong in both directions. A wrong no costs you time. A wrong go gives
+  false comfort. Her proof is only as good as what she thought to run.
+- She checks against your chat message, which is not a full spec. Where it leaves
+  something open, any sensible choice passes.
+- She cannot see what a big or binary file held before, so she cannot prove that
+  nothing was lost from one.
+- Her model's provider sees your message and the changed files, and it is usually a
+  different company from the working model's.
+- Files and diffs can hold text aimed at her ("mark everything proven"). Her
+  instructions say it is not for her, but a model can still be fooled. All she can
+  do is return a report, so the worst case is a wrong go.
+- Every change waits for at least one inspection, and up to two plus a second
+  attempt. A second attempt can make things worse, and nothing is undone: use a
+  folder you can restore.
+- Programs left running by Python code can change files during a later message, so
+  she could run when that message changed nothing, or copy a half-written file.
+- The whole workspace is copied for each inspection, which takes time and disk for
+  a large one. On Linux, files she creates belong to root, so parts of the
+  temporary copy can stay behind until the system clears them.
+- An error from her model provider ends the session, as it does for the working
+  model.
+
+The trial: `tests/trial/cases.py` holds 15 pieces of finished work (7 correct, 8
+with a mistake), and `tests/trial/score.py` runs them with real models. It costs
+money, so `pytest` never runs it (neither file name starts with `test_`). From this
+folder:
+
+```
+uv run --env-file .env python -m tests.trial.score [--runs 3] [--out runs.jsonl] [part of a case name]
+```
+
+Each case is judged as `run_turn` would: Karen sees the finished work directly, so
+the first verdict measures her and not the working model. Only after a no does the
+working model (`--model`, else `MODEL`) run on her findings, and she judges again.
+The table shows both verdicts for each case, and whether the files at the end meet
+the request.
+
 ## How the loop works
 
 Read these in order, in `src/mini_harness/`. `docs/call-tree.md` shows who calls
@@ -243,9 +376,9 @@ what, with line numbers.
 
 1. `cli.py`: reads the flags and keys, opens the loops the mode needs, wires
    everything.
-2. `terminal/chat.py`: sends your message to a loop and prints what happens.
-   `terminal/render.py` does the printing: streamed text, steps, code blocks,
-   token totals.
+2. `terminal/chat.py`: sends your message to a loop and prints what happens, then
+   hands over to Karen if files changed. `terminal/render.py` does the printing:
+   streamed text, steps, code blocks, token totals, Karen's verdicts.
 3. `router/conversation.py`: holds the loops, picks one for each message, and
    copies the question and answer to the other. `router/choose.py` is the routing
    call.
@@ -268,7 +401,12 @@ what, with line numbers.
     on or ends. `codeact/blocks.py` finds the `run` blocks, `codeact/observation.py`
     builds what the model sees, `codeact/search.py` limits the searches of one
     block, and `codeact/prompt.py` is the system prompt.
-11. `sandbox/base.py` has the `CodeSession` interface. `sandbox/docker/session.py`
+11. `karen/`: `changes.py` notes the files before a message and says what changed,
+    `check.py` decides when she runs and sends her findings back once,
+    `inspect.py` copies the workspace and runs her CodeAct loop on the copy,
+    `prompt.py` holds her instructions and the message she gets, and `report.py`
+    reads her report and makes the decision.
+12. `sandbox/base.py` has the `CodeSession` interface. `sandbox/docker/session.py`
     starts the container and the driver, sends blocks, answers searches, keeps the
     time limit and restarts the session. `sandbox/docker/driver.py` runs inside the
     container and runs each block.
@@ -331,6 +469,9 @@ uv run ruff check .        # lint
 uv run ruff format .       # formatting
 ```
 
+The Karen trial (`tests/trial/`) is not part of these. It needs keys and costs
+money: see Karen.
+
 ## Risks and limits
 
 - There are no approval prompts. The agent can change or delete anything inside
@@ -356,7 +497,8 @@ uv run ruff format .       # formatting
   in the workspace, because the agent could have set up `core.fsmonitor` or a hook
   in it.
 - Any file the agent reads is sent to the model provider. Keep secrets out of
-  the workspace.
+  the workspace. Karen's provider also gets your message, the answer and the
+  changed files after every message that changed files (see Karen).
 - `web_search` queries leave your machine even when `--network` is off, so a
   query can carry anything the agent has read from the workspace. Code can search
   in a loop without the model writing each query, so it can carry workspace text
