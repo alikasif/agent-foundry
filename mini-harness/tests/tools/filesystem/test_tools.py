@@ -1,12 +1,16 @@
+import re
 from pathlib import Path
 
 import pytest
 from langchain_core.tools import BaseTool
+from pydantic import ValidationError
 
+from mini_harness.agent.steps import RESULT_LIMIT, cut
 from mini_harness.sandbox.docker.container import docker_sandbox
 from mini_harness.tools.errors import ToolError
 from mini_harness.tools.filesystem.tools import filesystem_tools
 from mini_harness.workspace.paths import Workspace
+from tests.fakes import FakeSave
 
 
 def tools_for(folder: Path) -> dict[str, BaseTool]:
@@ -19,6 +23,161 @@ def test_read_file(tmp_path: Path):
     assert tools_for(tmp_path)["read_file"].invoke({"path": "notes.txt"}) == (
         "hello\nworld"
     )
+
+
+# --- read_file in parts ---
+
+
+def numbered_rows(count: int) -> str:
+    return "".join(f"row {number:04d}\n" for number in range(1, count + 1))
+
+
+def read(folder: Path, **arguments: int) -> str:
+    return tools_for(folder)["read_file"].invoke({"path": "big.txt", **arguments})
+
+
+def read_in_parts(folder: Path) -> list[str]:
+    """Every part of big.txt, each read from the start_line the last one named."""
+    parts, start_line = [], 1
+    while True:
+        part = read(folder, start_line=start_line)
+        parts.append(part)
+        next_start = re.search(r"go on with start_line=(\d+)\]$", part)
+        if next_start is None:
+            return parts
+        start_line = int(next_start.group(1))
+
+
+def test_a_file_that_fits_is_returned_exactly_as_before(tmp_path: Path):
+    text = "x" * RESULT_LIMIT
+    (tmp_path / "big.txt").write_text(text, encoding="utf-8")
+
+    assert read(tmp_path) == text
+
+
+def test_an_empty_file_is_empty_with_or_without_a_line_count(tmp_path: Path):
+    (tmp_path / "big.txt").write_text("")
+
+    assert read(tmp_path) == ""
+    assert read(tmp_path, max_lines=5) == ""
+
+
+def test_a_big_file_comes_back_in_parts_of_whole_lines_ending_in_a_note(
+    tmp_path: Path,
+):
+    (tmp_path / "big.txt").write_text(numbered_rows(5_000))
+
+    part = read(tmp_path)
+
+    match = re.fullmatch(
+        r"(row \d{4}\n)+\[lines 1 to ([\d,]+) of 5,000; go on with start_line=(\d+)\]",
+        part,
+    )
+    assert match
+    shown = int(match.group(2).replace(",", ""))
+    assert int(match.group(3)) == shown + 1
+    assert part.count("\n") == shown
+    assert shown > 1_500
+    assert len(part) <= RESULT_LIMIT
+
+
+def test_reading_part_by_part_gives_back_every_line_exactly_once(tmp_path: Path):
+    text = numbered_rows(5_000)
+    (tmp_path / "big.txt").write_text(text)
+
+    parts = read_in_parts(tmp_path)
+
+    assert len(parts) > 2
+    notes = re.compile(
+        r"\[lines [\d,]+ to [\d,]+ of 5,000; go on with start_line=\d+\]$"
+    )
+    assert "".join(notes.sub("", part) for part in parts) == text
+
+
+def test_no_part_is_long_enough_to_be_saved_again(tmp_path: Path):
+    (tmp_path / "big.txt").write_text(numbered_rows(5_000) + "z" * 50_000)
+    save = FakeSave()
+
+    for part in read_in_parts(tmp_path):
+        assert cut(part, RESULT_LIMIT, save) == part
+
+    assert save.texts == []
+
+
+def test_start_line_and_max_lines_choose_the_part(tmp_path: Path):
+    (tmp_path / "big.txt").write_text("a\nb\nc\nd\n")
+
+    assert read(tmp_path, start_line=2, max_lines=2) == (
+        "b\nc\n[lines 2 to 3 of 4; go on with start_line=4]"
+    )
+
+
+def test_a_part_that_reaches_the_end_has_no_note(tmp_path: Path):
+    (tmp_path / "big.txt").write_text("a\nb\nc\nd")
+
+    assert read(tmp_path, start_line=3) == "c\nd"
+    assert read(tmp_path, start_line=3, max_lines=50) == "c\nd"
+    assert read(tmp_path, max_lines=4) == "a\nb\nc\nd"
+
+
+def test_only_a_new_line_ends_a_line(tmp_path: Path):
+    (tmp_path / "big.txt").write_text("a\x0cb\u2028c\nd\n", encoding="utf-8")
+
+    assert read(tmp_path, start_line=2) == "d\n"
+
+
+def test_a_start_line_past_the_end_is_a_tool_error_naming_the_line_count(
+    tmp_path: Path,
+):
+    (tmp_path / "big.txt").write_text(numbered_rows(3))
+
+    with pytest.raises(ToolError, match=r"start_line 4 is past the end.*3 lines"):
+        read(tmp_path, start_line=4)
+
+
+def test_a_start_line_past_the_end_of_an_empty_file_is_a_tool_error(tmp_path: Path):
+    (tmp_path / "big.txt").write_text("")
+
+    with pytest.raises(ToolError, match="has 1 lines"):
+        read(tmp_path, start_line=2)
+
+
+@pytest.mark.parametrize("arguments", [{"start_line": 0}, {"max_lines": 0}])
+def test_a_start_line_or_line_count_below_one_is_invalid(
+    tmp_path: Path, arguments: dict[str, int]
+):
+    (tmp_path / "big.txt").write_text("a\n")
+
+    with pytest.raises(ValidationError):
+        read(tmp_path, **arguments)
+
+
+def test_a_line_longer_than_the_limit_is_cut_by_characters_and_points_to_bash(
+    tmp_path: Path,
+):
+    (tmp_path / "big.txt").write_text("first\n" + "y" * 50_000 + "\nlast\n")
+
+    first = read(tmp_path, max_lines=1)
+    huge = read(tmp_path, start_line=2)
+    last = read(tmp_path, start_line=3)
+
+    assert first == "first\n[lines 1 to 1 of 3; go on with start_line=2]"
+    assert huge.startswith("yyyy")
+    assert len(huge) <= RESULT_LIMIT
+    assert "line 2 has 50,000 characters" in huge
+    assert "bash" in huge
+    assert huge.endswith("go on with start_line=3]")
+    assert last == "last\n"
+
+
+def test_a_huge_last_line_has_nothing_to_go_on_with(tmp_path: Path):
+    (tmp_path / "big.txt").write_text("y" * 50_000)
+
+    part = read(tmp_path)
+
+    assert len(part) <= RESULT_LIMIT
+    assert "bash" in part
+    assert "go on" not in part
 
 
 def test_list_files_marks_folders(tmp_path: Path):

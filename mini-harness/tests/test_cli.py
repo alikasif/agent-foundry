@@ -29,7 +29,7 @@ from tests.fakes import (
     call_tools,
     ends_normally,
 )
-from tests.junctions import make_junction
+from tests.junctions import make_folder_link, make_junction
 
 
 @dataclass
@@ -1114,3 +1114,127 @@ def test_codeact_mode_sends_the_prompt_it_always_sent(
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"])
 
     assert models.code.received[0][0].text == code_prompt(False)
+
+
+# --- long results are saved to files ---
+
+SAVED = ".mini-harness/outputs/1.txt"
+
+
+class WatchesAFile(ScriptedModel):
+    """A scripted model that notes what a file holds (None if absent) at each call."""
+
+    def __init__(self, replies: list[str | AIMessage], watched: Path) -> None:
+        super().__init__(replies)
+        self.watched = watched
+        self.contents: list[str | None] = []
+
+    def invoke(self, messages, /):
+        exists = self.watched.exists()
+        self.contents.append(self.watched.read_text() if exists else None)
+        return super().invoke(messages)
+
+
+def test_a_long_result_is_saved_while_the_agent_runs_and_removed_at_exit(
+    tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    long_output = "".join(f"line {number}\n" for number in range(10_000))
+    fake_docker.result = CommandResult(0, long_output, False)
+    replies = [call_tools(("bash", {"command": "seq 10000"})), "ok"]
+    model = WatchesAFile(replies, tmp_path / SAVED)
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+
+    code = cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "go"]
+    )
+
+    assert code == 0
+    assert model.contents == [None, f"exit code: 0\n{long_output}"]
+    assert f"saved in {SAVED}" in model.received[1][-1].text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_code_output_is_saved_while_the_agent_runs_and_removed_at_exit(
+    tmp_path: Path, fake_code_docker: FakeCodeDocker, monkeypatch: pytest.MonkeyPatch
+):
+    long_output = "".join(f"line {number}\n" for number in range(10_000))
+    fake_code_docker.results = [CodeResult(long_output, "", None, None)]
+    block = ends_normally("Run.\n```python run\nprint(many)\n```")
+    model = WatchesAFile([block, ends_normally("ok")], tmp_path / SAVED)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
+
+    code = cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "go"]
+    )
+
+    assert code == 0
+    assert model.contents == [None, long_output]
+    assert f"saved in {SAVED}" in model.received[1][-1].text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_in_auto_both_loops_share_one_numbering_and_each_can_read_the_others_files(
+    tmp_path: Path,
+    fake_docker: FakeDocker,
+    fake_code_docker: FakeCodeDocker,
+    models: ScriptedModels,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    long_output = "".join(f"line {number}\n" for number in range(10_000))
+    fake_docker.result = CommandResult(0, long_output, False)
+    fake_code_docker.results = [CodeResult(long_output, "", None, None)]
+    first = tmp_path / ".mini-harness" / "outputs" / "1.txt"
+    models.router = ScriptedModel(["tools", "code"])
+    models.react = ScriptedModel(
+        [call_tools(("bash", {"command": "seq 10000"})), "done"]
+    )
+    models.code = WatchesAFile(
+        [ends_normally("Run.\n```python run\nprint(many)\n```"), ends_normally("ok")],
+        first,
+    )
+    lines = iter(["first", "second", "exit"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(lines))
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m"])
+
+    assert models.code.contents[0] == f"exit code: 0\n{long_output}"
+    assert "saved in .mini-harness/outputs/2.txt" in (models.code.received[1][-1].text)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_leftovers_of_a_crash_are_removed_at_start_up_and_user_files_stay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    folder = tmp_path / ".mini-harness"
+    (folder / "outputs").mkdir(parents=True)
+    (folder / "outputs" / "9.txt").write_text("old")
+    (folder / "mine.txt").write_text("mine")
+    model = WatchesAFile(["hello"], folder / "outputs" / "9.txt")
+    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
+
+    assert model.contents == [None]
+    assert [entry.name for entry in folder.iterdir()] == ["mine.txt"]
+
+
+def test_an_outputs_folder_that_links_elsewhere_is_a_start_error_and_nothing_starts(
+    tmp_path: Path, fake_docker: FakeDocker, capsys: pytest.CaptureFixture[str]
+):
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    (workspace / ".mini-harness").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "precious.txt").write_text("keep me")
+    make_folder_link(workspace / ".mini-harness" / "outputs", outside)
+
+    code = cli.main(["--workspace", str(workspace), "--model", "m", "hi"])
+
+    assert code == 1
+    error = capsys.readouterr().err
+    assert ".mini-harness/outputs" in error
+    assert "Traceback" not in error
+    assert fake_docker.starts == []
+    assert (outside / "precious.txt").read_text() == "keep me"

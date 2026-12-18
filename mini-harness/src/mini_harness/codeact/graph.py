@@ -4,7 +4,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from mini_harness.agent.steps import Model, model_step
+from mini_harness.agent.steps import Model, Save, model_step
 from mini_harness.codeact.steps import Progress, after_code, after_model, code_step
 from mini_harness.sandbox.base import CodeSession
 from mini_harness.tools.web_search.tool import SearchClient
@@ -16,6 +16,7 @@ def build_code_agent(
     client: SearchClient,
     progress: Progress,
     prompt: str,
+    save: Save,
     max_steps: int = 30,
 ) -> CompiledStateGraph:
     """The CodeAct loop: model, then its code blocks if it wrote any, then model."""
@@ -30,6 +31,7 @@ def build_code_agent(
             session=session,
             client=client,
             progress=progress,
+            save=save,
             max_steps=max_steps,
         ),
     )

@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
@@ -19,6 +19,10 @@ from mini_harness.agent.text import clean_text
 from mini_harness.tools.errors import ToolError
 
 StateUpdate = dict[str, list[BaseMessage]]
+# Saves a long text for the model to read later, and returns its path in the
+# workspace. Raises OSError if it cannot.
+Save = Callable[[str], str]
+RESULT_LIMIT = 20_000  # characters of a result the model is shown
 
 CUT_OFF = (
     "your reply was cut off by the output limit, so nothing was run; "
@@ -79,7 +83,9 @@ def clean_nested(value: Any) -> Any:
     return value
 
 
-def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdate:
+def tool_step(
+    state: MessagesState, tools: Mapping[str, BaseTool], save: Save
+) -> StateUpdate:
     """Answer every tool call in the last reply: valid ones in order, then malformed."""
     reply = state["messages"][-1]
     assert isinstance(reply, AIMessage)  # after_model only routes here after a reply
@@ -88,7 +94,7 @@ def tool_step(state: MessagesState, tools: Mapping[str, BaseTool]) -> StateUpdat
         # looks valid. A reply that ended any other way may be unfinished too.
         calls = [*reply.tool_calls, *reply.invalid_tool_calls]
         return {"messages": [error_result(call, reason) for call in calls]}
-    results = [run_call(call, tools) for call in reply.tool_calls]
+    results = [run_call(call, tools, save) for call in reply.tool_calls]
     results += [
         error_result(call, "arguments were not valid JSON")
         for call in reply.invalid_tool_calls
@@ -106,10 +112,10 @@ def unfinished(reply: AIMessage) -> str | None:
     return ENDED_EARLY.format(reason=finish_reason)
 
 
-def run_call(call: ToolCall, tools: Mapping[str, BaseTool]) -> ToolMessage:
+def run_call(call: ToolCall, tools: Mapping[str, BaseTool], save: Save) -> ToolMessage:
     """Run one tool call. Failures the model can fix come back as error results."""
     result = call_tool(call, tools)
-    result.content = shorten(clean_text(result.text))
+    result.content = cut(clean_text(result.text), RESULT_LIMIT, save)
     return result
 
 
@@ -158,10 +164,31 @@ def after_tools(state: MessagesState, max_steps: int) -> Literal["model", "__end
     return "__end__" if steps >= max_steps else "model"
 
 
-def shorten(text: str, limit: int = 20_000) -> str:
-    """Keep the start and the end of long text and say how much was cut."""
+def cut(text: str, limit: int, save: Save) -> str:
+    """Keep the start and the end of long text, and save the text to a file.
+
+    The model is told the path, so it can read the middle. If saving fails, the
+    text is only shortened.
+    """
+    if len(text) <= limit:
+        return text
+    try:
+        saved_at = save(text)
+    except OSError:
+        saved_at = None
+    return shorten(text, limit, saved_at)
+
+
+def shorten(text: str, limit: int, saved_at: str | None = None) -> str:
+    """Keep the first and last halves of `limit` characters, and say what was cut.
+
+    `saved_at` is the path of the file the text was saved to, if it was.
+    """
     if len(text) <= limit:
         return text
     half = limit // 2
-    cut = len(text) - 2 * half
-    return f"{text[:half]}\n... [{cut:,} characters cut] ...\n{text[-half:]}"
+    cut_count = len(text) - 2 * half
+    where = f"; saved in {saved_at}" if saved_at else ""
+    return (
+        f"{text[:half]}\n... [{cut_count:,} characters cut{where}] ...\n{text[-half:]}"
+    )

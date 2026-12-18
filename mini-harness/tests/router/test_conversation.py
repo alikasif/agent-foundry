@@ -10,6 +10,7 @@ from mini_harness.sandbox.base import CodeResult
 from tests.fakes import (
     FakeCodeSession,
     FakeProgress,
+    FakeSave,
     FakeSearch,
     ScriptedModel,
     call_tools,
@@ -24,7 +25,7 @@ def echo(text: str) -> str:
 
 
 def react_loop(model: ScriptedModel, max_steps: int = 30):
-    return build_agent(model, [echo], "react prompt", max_steps)
+    return build_agent(model, [echo], "react prompt", FakeSave(), max_steps)
 
 
 def code_loop(
@@ -32,7 +33,13 @@ def code_loop(
 ):
     session = session or FakeCodeSession([])
     return build_code_agent(
-        model, session, FakeSearch(), FakeProgress(), "code prompt", max_steps
+        model,
+        session,
+        FakeSearch(),
+        FakeProgress(),
+        "code prompt",
+        FakeSave(),
+        max_steps,
     )
 
 
