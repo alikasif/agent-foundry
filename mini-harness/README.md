@@ -280,18 +280,21 @@ reads the tests. Plain code, not her wording, decides whether the work passes.
   change or ends without an answer, you are told the work was not checked, and
   nothing is sent back.
 
-What you see:
+What you see (shortened, and the token counts are made up):
 
 ```
 > Write slug.py with slugify(text), and tests
 ...
 Added slugify and two tests. All tests pass.
+tokens: 4,210 in / 1,330 out
 [karen] checking 2 changed files
 [karen] no: 2 of 5 points failed
         contradicted: punctuation removed | slugify('A, b!') -> 'a,-b!'
         contradicted: the tests would catch it | test_punctuation expects 'a,-b!'
+karen tokens: 9,870 in / 2,150 out
 [karen] sent back for one more attempt
 ...
+tokens: 3,100 in / 900 out
 [karen] checking 2 changed files
 [karen] go: 5 of 5 points proven
 karen tokens: 12,614 in / 2,735 out
@@ -305,9 +308,10 @@ karen tokens: 12,614 in / 2,735 out
   report is missing or malformed. The diffs she is sent add up to at most 50,000
   characters. A diff that doesn't fit, and any file that is binary or over 200,000
   characters, is only named, with "open it in your copy". Her tokens are shown on
-  their own line (`karen tokens:`). On the small trial cases, one inspection took
-  4,000 to 23,000 input tokens, 800 to 5,000 output tokens and 9 to 33 seconds.
-  Larger changes will cost more.
+  their own line (`karen tokens:`). On the small trial cases that she passed at her
+  first look, an inspection cost on average 4,000 to 23,000 input tokens, 800 to
+  5,000 output tokens and 9 to 33 seconds, depending on the case. Larger changes
+  will cost more.
 - **If her copy is incomplete** (a full disk, a locked file), you and she are told
   which files are missing, and she still judges.
 
@@ -323,10 +327,15 @@ was `deepseek/deepseek-v4.1-flash-1017`.
   the end.
 - 0 of 42 runs of correct work were stopped, and 1 got no usable report.
 - After a no, the second attempt fixed the work in 40 of 48 runs, but she said go
-  to only 15 of those 40. In the other 25 she said no to files that were right now,
-  and in 21 of them every point she failed mentions an earlier or original state of
-  the work, such as "the original code checked 3 first", which she can't check.
-  So a second attempt often ends with a no on work that is fine.
+  to only 15 of those 40. In the other 25 she said no although the files were right
+  now, and none of her failed points was about the files she was asked to
+  produce (one was about a stale `out.txt` the working model had left). In 23 of the
+  25, at least one failed point was a claim in the answer about the earlier state of
+  the work, such as "the original code checked 3 first", which she can't check
+  because the diff shows the file as new. In 6, a claim about the present was
+  wrong or inaccurate, such as "all 13 tests pass" when there were none. So a
+  second attempt often ends with a no on work that is fine, because of what the
+  working model said about it.
 - These are small samples on cases the author wrote, with one Karen model. Treat
   them as a hint.
 

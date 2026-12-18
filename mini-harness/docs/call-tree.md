@@ -81,7 +81,7 @@ chat                        terminal/chat.py:96
    │  ├─ send               terminal/chat.py:62   LangGraph runs the chosen loop: part 3 or part 6
    │  │  ├─ Renderer.model_done   terminal/render.py:84   after each model_step
    │  │  └─ Renderer.tool_result  terminal/render.py:120   after each tool_step (ReAct)
-   │  └─ Renderer.turn_done terminal/render.py:124   once, at the end
+   │  └─ Renderer.turn_done    terminal/render.py:124   once, at the end
    ├─ check_work            karen/check.py:25   if files changed: part 10, which may call show_turn again
    └─ Conversation.finish   router/conversation.py:61   copies question and answer to the other loop
 ```
