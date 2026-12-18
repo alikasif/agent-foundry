@@ -2,7 +2,7 @@ import json
 import os
 import sys
 import tempfile
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -409,6 +409,24 @@ def test_a_file_that_cannot_be_read_is_left_out_and_the_rest_is_copied(
         assert made.not_copied == NotCopied(("locked.txt",))
 
 
+def deny_listing(
+    monkeypatch: pytest.MonkeyPatch, denied: Callable[[str], bool]
+) -> None:
+    """Make listing a folder whose name is `denied` fail, as an unreadable one does.
+
+    On Linux, removing the temporary folder lists folders by file descriptor, so a
+    descriptor goes to the real `scandir`.
+    """
+    real_scandir = os.scandir
+
+    def scandir(path):
+        if not isinstance(path, int) and denied(os.path.basename(path)):
+            raise PermissionError("denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+
 def test_a_folder_that_cannot_be_listed_is_left_out_and_the_rest_is_copied(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -417,14 +435,7 @@ def test_a_folder_that_cannot_be_listed_is_left_out_and_the_rest_is_copied(
     (tmp_path / "open").mkdir()
     (tmp_path / "open" / "inside.txt").write_text("y")
     (tmp_path / "fine.txt").write_text("z")
-    real_scandir = os.scandir
-
-    def scandir(path):
-        if os.path.basename(path) == "locked":
-            raise PermissionError("denied")
-        return real_scandir(path)
-
-    monkeypatch.setattr(os, "scandir", scandir)
+    deny_listing(monkeypatch, lambda name: name == "locked")
 
     with copy_workspace(tmp_path) as made:
         copy = made.folder
@@ -439,14 +450,7 @@ def test_a_long_list_of_files_that_could_not_be_copied_is_cut_and_says_how_many(
 ):
     for number in range(MAX_NAMED + 5):
         (tmp_path / f"locked{number:02}").mkdir()
-    real_scandir = os.scandir
-
-    def scandir(path):
-        if os.path.basename(path).startswith("locked"):
-            raise PermissionError("denied")
-        return real_scandir(path)
-
-    monkeypatch.setattr(os, "scandir", scandir)
+    deny_listing(monkeypatch, lambda name: name.startswith("locked"))
 
     with copy_workspace(tmp_path) as made:
         pass
@@ -476,14 +480,7 @@ def test_files_that_could_not_be_copied_are_named_to_her_and_shown_to_the_user(
 ):
     (tmp_path / "locked").mkdir()
     (tmp_path / "fine.txt").write_text("z")
-    real_scandir = os.scandir
-
-    def scandir(path):
-        if os.path.basename(path) == "locked":
-            raise PermissionError("denied")
-        return real_scandir(path)
-
-    monkeypatch.setattr(os, "scandir", scandir)
+    deny_listing(monkeypatch, lambda name: name == "locked")
     model = ScriptedModel([RUN_FINAL])
     docker = FakeDocker([[gives(GOOD)]])
 
