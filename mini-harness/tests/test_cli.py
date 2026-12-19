@@ -1,7 +1,9 @@
 import _thread
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -14,11 +16,14 @@ from langchain_core.messages import AIMessage
 
 from mini_harness import cli
 from mini_harness.agent.prompt import system_prompt
+from mini_harness.cli import DEFAULT_KAREN_MODEL
 from mini_harness.codeact.observation import STOP_SEQUENCE
 from mini_harness.codeact.prompt import code_prompt
+from mini_harness.karen import inspect as karen_inspect
 from mini_harness.router.conversation import OTHER_MODE_NOTE
 from mini_harness.sandbox.base import CodeResult, CodeSession, CommandResult, Sandbox
 from mini_harness.sandbox.docker.container import SandboxStartError
+from mini_harness.sandbox.docker.session import docker_code_session
 from tests.fakes import (
     FakeCodeSession,
     FakeSandbox,
@@ -28,6 +33,7 @@ from tests.fakes import (
     StreamingModel,
     call_tools,
     ends_normally,
+    harness_containers,
 )
 from tests.junctions import make_folder_link, make_junction
 
@@ -77,6 +83,14 @@ class FakeCodeDocker:
 def fake_code_docker(monkeypatch: pytest.MonkeyPatch) -> FakeCodeDocker:
     docker = FakeCodeDocker()
     monkeypatch.setattr(cli, "docker_code_session", docker.code_session)
+    return docker
+
+
+@pytest.fixture(autouse=True)
+def fake_karen_docker(monkeypatch: pytest.MonkeyPatch) -> FakeCodeDocker:
+    """Karen's container, which opens when she inspects: never a real one here."""
+    docker = FakeCodeDocker()
+    monkeypatch.setattr(karen_inspect, "docker_code_session", docker.code_session)
     return docker
 
 
@@ -163,7 +177,9 @@ def test_task_prints_the_reply_and_exits_without_reading_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     monkeypatch.setattr(
-        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
+        cli,
+        "openrouter_model",
+        lambda model_id, tools=(), stop=(): ScriptedModel(["hello"]),
     )
     monkeypatch.setattr("builtins.input", pytest.fail)
 
@@ -205,7 +221,9 @@ def test_ctrl_c_stops_a_streaming_reply_straight_away(
         streaming=True,
         delay_seconds=0.5,
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: slow_reply)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): slow_reply
+    )
     key_press = threading.Timer(0.3, _thread.interrupt_main)
     started = time.monotonic()
 
@@ -268,7 +286,9 @@ def test_max_steps_limits_the_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     endless = ScriptedModel([call_tools(("list_files", {})) for _ in range(5)])
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: endless)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): endless
+    )
 
     cli.main(
         [
@@ -293,7 +313,9 @@ def test_the_agent_can_read_files_in_the_workspace(
 ):
     (tmp_path / "notes.txt").write_text("remember the milk")
     model = ScriptedModel([call_tools(("read_file", {"path": "notes.txt"})), "done"])
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(
         ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "read it"]
@@ -309,7 +331,7 @@ def test_model_comes_from_the_environment(
 
     cli.main(["--workspace", str(tmp_path), "--mode", "react", "say hello"])
 
-    assert models_asked_for == ["env/model"]
+    assert models_asked_for == ["env/model", DEFAULT_KAREN_MODEL]
 
 
 def test_model_flag_wins_over_the_environment(
@@ -329,7 +351,7 @@ def test_model_flag_wins_over_the_environment(
         ]
     )
 
-    assert models_asked_for == ["flag/model"]
+    assert models_asked_for == ["flag/model", DEFAULT_KAREN_MODEL]
 
 
 def test_missing_model_is_rejected(
@@ -350,7 +372,9 @@ def test_container_defaults_to_no_network(
     tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ):
     model = ScriptedModel(["hello"])
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
@@ -362,7 +386,9 @@ def test_network_and_image_flags(
     tmp_path: Path, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ):
     model = ScriptedModel(["hello"])
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(
         [
@@ -393,7 +419,9 @@ def test_the_agent_can_run_bash(
     model = ScriptedModel(
         [call_tools(("bash", {"command": "python fizzbuzz.py"})), "ok"]
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(
         ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "run it"]
@@ -561,7 +589,9 @@ def test_the_agent_can_search_the_web(tmp_path: Path, monkeypatch: pytest.Monkey
     model = ScriptedModel(
         [call_tools(("web_search", {"query": "python release"})), "ok"]
     )
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(
         ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "look it up"]
@@ -584,7 +614,9 @@ def test_search_key_with_a_stray_line_ending_reaches_the_client_clean(
 
     monkeypatch.setattr(cli, "TavilyClient", fake_client)
     monkeypatch.setattr(
-        cli, "openrouter_model", lambda model_id, tools: ScriptedModel(["hello"])
+        cli,
+        "openrouter_model",
+        lambda model_id, tools=(), stop=(): ScriptedModel(["hello"]),
     )
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
@@ -606,7 +638,7 @@ def test_openrouter_key_with_a_stray_line_ending_is_clean_when_the_model_is_buil
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
-    assert seen == ["sk-or-secret"]
+    assert seen == ["sk-or-secret", "sk-or-secret"]  # the agent, and Karen
 
 
 @pytest.mark.parametrize("variable", ["OPENROUTER_API_KEY", "TAVILY_API_KEY"])
@@ -840,33 +872,33 @@ def test_react_mode_does_not_show_the_reasoning(
 def test_codeact_mode_asks_the_model_to_stop_before_an_invented_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    stops: list[object] = []
+    stops: dict[str, list[str]] = {}
 
     def fake_model(model_id: str, tools=(), stop=()):
-        stops.extend(stop)
+        stops[model_id] = list(stop)
         return ScriptedModel(["hello"])
 
     monkeypatch.setattr(cli, "openrouter_model", fake_model)
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "codeact", "hi"])
 
-    assert stops == [STOP_SEQUENCE]
+    assert stops == {"m": [STOP_SEQUENCE], DEFAULT_KAREN_MODEL: [STOP_SEQUENCE]}
 
 
 def test_react_mode_sends_no_stop_sequence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    stops: list[object] = []
+    stops: dict[str, list[str]] = {}
 
     def fake_model(model_id: str, tools=(), stop=()):
-        stops.extend(stop)
+        stops[model_id] = list(stop)
         return ScriptedModel(["hello"])
 
     monkeypatch.setattr(cli, "openrouter_model", fake_model)
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
-    assert stops == []
+    assert stops == {"m": [], DEFAULT_KAREN_MODEL: [STOP_SEQUENCE]}
 
 
 def test_the_mode_help_says_codeact_writes_python_bash_and_awk(
@@ -958,7 +990,7 @@ def test_the_router_gets_a_model_with_no_tools_and_no_stop_sequence(
     cli.main(["--workspace", str(tmp_path), "--model", "m", "hi"])
 
     assert ([], []) in models.asked
-    assert len(models.asked) == 3  # the router, ReAct and CodeAct
+    assert len(models.asked) == 4  # the router, ReAct, CodeAct and Karen
 
 
 def test_react_mode_starts_only_the_react_container_and_makes_no_routing_call(
@@ -974,7 +1006,7 @@ def test_react_mode_starts_only_the_react_container_and_makes_no_routing_call(
 
     assert len(fake_docker.starts) == 1
     assert fake_code_docker.starts == []
-    assert len(models.asked) == 1
+    assert len(models.asked) == 2  # ReAct and Karen
     assert capsys.readouterr().out == "listed\n"
 
 
@@ -991,7 +1023,7 @@ def test_codeact_mode_starts_only_the_code_container_and_makes_no_routing_call(
 
     assert fake_docker.starts == []
     assert len(fake_code_docker.starts) == 1
-    assert len(models.asked) == 1
+    assert len(models.asked) == 2  # CodeAct and Karen
     assert capsys.readouterr().out == "hello\n"
 
 
@@ -1142,7 +1174,9 @@ def test_a_long_result_is_saved_while_the_agent_runs_and_removed_at_exit(
     fake_docker.result = CommandResult(0, long_output, False)
     replies = [call_tools(("bash", {"command": "seq 10000"})), "ok"]
     model = WatchesAFile(replies, tmp_path / SAVED)
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     code = cli.main(
         ["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "go"]
@@ -1212,7 +1246,9 @@ def test_leftovers_of_a_crash_are_removed_at_start_up_and_user_files_stay(
     (folder / "outputs" / "9.txt").write_text("old")
     (folder / "mine.txt").write_text("mine")
     model = WatchesAFile(["hello"], folder / "outputs" / "9.txt")
-    monkeypatch.setattr(cli, "openrouter_model", lambda model_id, tools: model)
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): model
+    )
 
     cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
 
@@ -1238,3 +1274,182 @@ def test_an_outputs_folder_that_links_elsewhere_is_a_start_error_and_nothing_sta
     assert "Traceback" not in error
     assert fake_docker.starts == []
     assert (outside / "precious.txt").read_text() == "keep me"
+
+
+# --- Karen ---
+
+
+def test_karens_default_model_is_qwen():
+    assert DEFAULT_KAREN_MODEL == "qwen/qwen4-35b-a3b"
+
+
+def test_karen_model_comes_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models_asked_for: list[str]
+):
+    monkeypatch.setenv("KAREN_MODEL", "env/karen")
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
+
+    assert models_asked_for == ["m", "env/karen"]
+
+
+def test_karen_model_flag_wins_over_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models_asked_for: list[str]
+):
+    monkeypatch.setenv("KAREN_MODEL", "env/karen")
+
+    cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--karen-model", "flag/karen"]
+        + ["--mode", "react", "hi"]
+    )
+
+    assert models_asked_for == ["m", "flag/karen"]
+
+
+def test_a_blank_karen_model_variable_means_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models_asked_for: list[str]
+):
+    monkeypatch.setenv("KAREN_MODEL", "  ")
+
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
+
+    assert models_asked_for == ["m", DEFAULT_KAREN_MODEL]
+
+
+def test_there_is_no_option_to_turn_her_off(capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit):
+        cli.parse_args(["--help"])
+
+    help_text = capsys.readouterr().out
+    assert "--karen-model" in help_text
+    assert "--no-karen" not in help_text
+    assert "--karen " not in help_text
+
+
+def karen_report() -> str:
+    item = {"requirement": "writes a.txt", "status": "proven", "evidence": "read it"}
+    return json.dumps({"items": [item]})
+
+
+def run_writing_a_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    karen_model: ScriptedModel,
+    *flags: str,
+) -> None:
+    """Run a task in which the agent writes a.txt, with `karen_model` for Karen."""
+    working = ScriptedModel(
+        [call_tools(("write_file", {"path": "a.txt", "content": "hi\n"})), "Wrote it."]
+    )
+    models = {"m": working, "karen/model": karen_model}
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): models[model_id]
+    )
+    cli.main(
+        ["--workspace", str(tmp_path), "--model", "m", "--karen-model", "karen/model"]
+        + [*flags, "--mode", "react", "write a.txt"]
+    )
+
+
+def test_a_message_that_changed_a_file_is_checked_by_her_with_her_own_model(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_karen_docker: FakeCodeDocker,
+    capsys: pytest.CaptureFixture[str],
+):
+    fake_karen_docker.results = [CodeResult("", "", None, karen_report())]
+    karen = ScriptedModel([ends_normally("Checking.\n```python run\nFINAL(r)\n```")])
+
+    run_writing_a_file(tmp_path, monkeypatch, karen)
+
+    assert capsys.readouterr().out.endswith(
+        "Wrote it.\n[karen] checking 1 changed file\n[karen] go: 1 of 1 point proven\n"
+    )
+    assert 'added file "a.txt"' in karen.received[0][1].text
+    assert "write a.txt" in karen.received[0][1].text
+
+
+def test_her_container_gets_the_image_and_network_flags_and_a_copy_not_the_workspace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_karen_docker: FakeCodeDocker,
+):
+    fake_karen_docker.results = [CodeResult("", "", None, karen_report())]
+    karen = ScriptedModel([ends_normally("Checking.\n```python run\nFINAL(r)\n```")])
+
+    run_writing_a_file(tmp_path, monkeypatch, karen, "--image", "my-image", "--network")
+
+    [(copy, image, network)] = fake_karen_docker.starts
+    assert (image, network) == ("my-image", True)
+    assert copy != tmp_path
+
+
+def test_a_message_that_changed_nothing_never_starts_her(
+    tmp_path: Path,
+    fake_karen_docker: FakeCodeDocker,
+    capsys: pytest.CaptureFixture[str],
+):
+    cli.main(["--workspace", str(tmp_path), "--model", "m", "--mode", "react", "hi"])
+
+    assert fake_karen_docker.starts == []
+    assert "[karen]" not in capsys.readouterr().out
+
+
+def test_her_searches_use_the_search_client_and_are_printed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_karen_docker: FakeCodeDocker,
+    capsys: pytest.CaptureFixture[str],
+):
+    search = FakeSearch()
+    monkeypatch.setattr(cli, "TavilyClient", lambda api_key: search)
+    fake_karen_docker.searches = [("what is a slug", 3)]
+    fake_karen_docker.results = [CodeResult("", "", None, karen_report())]
+    karen = ScriptedModel([ends_normally("Checking.\n```python run\nFINAL(r)\n```")])
+
+    run_writing_a_file(tmp_path, monkeypatch, karen)
+
+    assert search.searches == [("what is a slug", 3)]
+    assert "[karen] search: what is a slug\n" in capsys.readouterr().out
+
+
+@pytest.mark.docker
+def test_ctrl_c_during_an_inspection_exits_with_130_and_leaves_no_container_or_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    copies = tmp_path / "copies"
+    copies.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(copies))
+    monkeypatch.setattr(karen_inspect, "docker_code_session", docker_code_session)
+    containers_before = harness_containers()
+
+    class InterruptedAfterFirstBlock:
+        """Starts her container with a block, then Ctrl+C arrives."""
+
+        def __init__(self) -> None:
+            self.replies = [ends_normally("Looking.\n```python run\nprint(1)\n```")]
+
+        def invoke(self, messages, /):
+            if self.replies:
+                return self.replies.pop()
+            raise KeyboardInterrupt
+
+    working = ScriptedModel(
+        [call_tools(("write_file", {"path": "a.txt", "content": "hi\n"})), "Wrote it."]
+    )
+    models = {"m": working, "karen/model": InterruptedAfterFirstBlock()}
+    monkeypatch.setattr(
+        cli, "openrouter_model", lambda model_id, tools=(), stop=(): models[model_id]
+    )
+
+    code = cli.main(
+        ["--workspace", str(workspace), "--model", "m", "--karen-model", "karen/model"]
+        + ["--mode", "react", "write a.txt"]
+    )
+
+    assert code == 130
+    assert not models["karen/model"].replies  # her container was started
+    assert harness_containers() <= containers_before
+    assert list(copies.iterdir()) == []

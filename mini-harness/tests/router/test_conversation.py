@@ -4,7 +4,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from mini_harness.agent.graph import build_agent
 from mini_harness.codeact.graph import build_code_agent
-from mini_harness.router.choose import Mode
+from mini_harness.router.choose import Exchange, Mode
 from mini_harness.router.conversation import Conversation
 from mini_harness.sandbox.base import CodeResult
 from tests.fakes import (
@@ -265,3 +265,65 @@ def test_a_final_answer_of_the_code_loop_is_copied_to_react():
         ("ai", "table\nthe answer"),
         ("human", "thanks"),
     ]
+
+
+def test_there_is_no_last_exchange_before_the_first_turn():
+    conversation = Conversation({"react": react_loop(ScriptedModel([]))})
+
+    assert conversation.last is None
+
+
+def test_the_last_exchange_is_the_question_and_answer_of_the_turn_before():
+    react = ScriptedModel(["r1", "r2"])
+    conversation = Conversation({"react": react_loop(react)})
+
+    turn(conversation, "react", "q1")
+    assert conversation.last == Exchange("q1", "r1")
+    turn(conversation, "react", "q2")
+
+    assert conversation.last == Exchange("q2", "r2")
+
+
+def test_the_answer_of_a_loop_is_its_last_reply_before_the_turn_is_finished():
+    code = ScriptedModel([ends_normally("  Done.  \n")])
+    conversation = Conversation({"codeact": code_loop(code)})
+
+    conversation.agents["codeact"].invoke(
+        {"messages": [HumanMessage("go")]}, conversation.config
+    )
+
+    assert conversation.answer("codeact") == "Done."
+    assert conversation.last is None
+
+
+def test_a_blank_reply_is_an_answer_that_is_empty():
+    conversation = Conversation({"react": react_loop(ScriptedModel(["  "]))})
+
+    conversation.agents["react"].invoke(
+        {"messages": [HumanMessage("go")]}, conversation.config
+    )
+
+    assert conversation.answer("react") == ""
+
+
+def test_a_loop_stopped_at_the_step_limit_has_no_answer():
+    endless = ScriptedModel([call_tools(("echo", {"text": "again"})) for _ in range(5)])
+    conversation = Conversation({"react": react_loop(endless, max_steps=2)})
+
+    conversation.agents["react"].invoke(
+        {"messages": [HumanMessage("loop forever")]}, conversation.config
+    )
+
+    assert conversation.answer("react") is None
+
+
+def test_a_code_loop_stopped_at_the_step_limit_has_no_answer():
+    code = ScriptedModel([ends_normally("Again.\n```python run\npass\n```")] * 3)
+    session = FakeCodeSession([CodeResult("", "", None, None)] * 3)
+    conversation = Conversation({"codeact": code_loop(code, session, max_steps=2)})
+
+    conversation.agents["codeact"].invoke(
+        {"messages": [HumanMessage("loop forever")]}, conversation.config
+    )
+
+    assert conversation.answer("codeact") is None

@@ -1,31 +1,32 @@
 # mini-harness call tree
 
 Who calls what, from start-up to exit. Paths are relative to `src/mini_harness/`.
-Line numbers were checked on 2026-12-17 and will drift as the code changes.
+Line numbers were checked on 2026-12-18 and will drift as the code changes.
 
 There are two loops. ReAct (parts 3 and 4) lets the model call tools. CodeAct
 (parts 6 to 8) lets it write code that runs in a container. Part 2 shows how a
-message reaches one of them. Part 9 shows how both save long results.
+message reaches one of them. Part 9 shows how both save long results. Part 10
+shows Karen, who inspects the work after a message that changed files.
 
 ## 1. Start-up
 
 ```
-main                            cli.py:205
-├─ use_utf8_output              cli.py:45
-├─ strip_api_keys               cli.py:56
-├─ parse_args                   cli.py:68
+main                            cli.py:234
+├─ use_utf8_output              cli.py:50
+├─ strip_api_keys               cli.py:61
+├─ parse_args                   cli.py:73
 ├─ Workspace(path)              workspace/paths.py:13
-├─ git_problem                  cli.py:117   a message here means exit 1
+├─ git_problem                  cli.py:128   a message here means exit 1
 │  ├─ has_git_part              workspace/paths.py:43
 │  └─ find_git                  workspace/paths.py:55
 │     ├─ is_git_name            workspace/paths.py:47
 │     └─ is_link                workspace/paths.py:72
-├─ open_conversation            cli.py:186   an OutputsStartError here means exit 1
+├─ open_conversation            cli.py:216   an OutputsStartError here means exit 1
 │  ├─ saved_outputs             workspace/outputs.py:47   see part 9
 │  │  ├─ clear_outputs          workspace/outputs.py:68   leftovers of a crash
 │  │  └─ OutputStore            workspace/outputs.py:17   its save goes to both loops
-│  ├─ AGENT_OPENERS             cli.py:179   --mode auto opens both, else one
-│  ├─ react_agent               cli.py:142   (the "react" opener)
+│  ├─ AGENT_OPENERS             cli.py:190   --mode auto opens both, else one
+│  ├─ react_agent               cli.py:153   (the "react" opener)
 │  │  ├─ docker_sandbox         sandbox/docker/container.py:115
 │  │  │  ├─ find_docker         sandbox/docker/container.py:66
 │  │  │  └─ running_container   sandbox/docker/container.py:89
@@ -37,44 +38,52 @@ main                            cli.py:205
 │  │  │  └─ web_search_tool     tools/web_search/tool.py:28
 │  │  ├─ openrouter_model       model/openrouter.py:10
 │  │  ├─ system_prompt          agent/prompt.py:1
-│  │  ├─ with_mode_note         cli.py:136   adds OTHER_MODE_NOTE in auto
+│  │  ├─ with_mode_note         cli.py:147   adds OTHER_MODE_NOTE in auto
 │  │  └─ build_agent            agent/graph.py:19   + save, for the tool step
-│  ├─ codeact_agent             cli.py:159   (the "codeact" opener)
+│  ├─ codeact_agent             cli.py:170   (the "codeact" opener)
 │  │  ├─ docker_code_session    sandbox/docker/session.py:258
 │  │  │  ├─ find_docker         sandbox/docker/container.py:66
 │  │  │  └─ DockerCodeSession   sandbox/docker/session.py:175   no container yet
 │  │  ├─ openrouter_model       model/openrouter.py:10   with the stop sequence
-│  │  ├─ CodePrinter            terminal/render.py:152
+│  │  ├─ CodePrinter            terminal/render.py:158
 │  │  ├─ code_prompt            codeact/prompt.py:4
-│  │  ├─ with_mode_note         cli.py:136
+│  │  ├─ with_mode_note         cli.py:147
 │  │  └─ build_code_agent       codeact/graph.py:13   + save, for the code step
 │  ├─ openrouter_model          model/openrouter.py:10   the router's model, auto only
 │  └─ Conversation              router/conversation.py:22
-├─ talk                         cli.py:128
-│  ├─ run_turn (one task)       terminal/chat.py:10
-│  └─ chat                      terminal/chat.py:50
+├─ karen_workbench              cli.py:196   Karen and her printer, in a Workbench
+│  ├─ openrouter_model          model/openrouter.py:10   her model, with the stop sequence
+│  ├─ KarenPrinter              terminal/render.py:201   shows her verdicts and her searches
+│  └─ Karen                     karen/inspect.py:78   no container yet: it starts at an inspection
+├─ talk                         cli.py:139
+│  ├─ run_turn (one task)       terminal/chat.py:26   see part 2
+│  └─ chat                      terminal/chat.py:96
 └─ on the way out               each container is removed with docker rm -f,
                                 then the outputs are cleared (part 9)
 ```
 
 The ReAct container starts here. The CodeAct container starts at the first
-block (part 7). `open_conversation` closes what it opened in reverse order, so
+block (part 7). Karen's container starts at an inspection (part 10) and is gone
+when it ends. `open_conversation` closes what it opened in reverse order, so
 the outputs are cleared last, after the containers are gone.
 
 ## 2. One message: choosing the loop
 
 ```
-chat                        terminal/chat.py:50
-└─ run_turn                 terminal/chat.py:10
+chat                        terminal/chat.py:96
+└─ run_turn                 terminal/chat.py:26
    ├─ Conversation.pick     router/conversation.py:43
    │  └─ choose_mode        router/choose.py:33   auto only: one model call
    │     └─ task_text       router/choose.py:45   the task, and the last question and answer
-   ├─ Renderer.routed       terminal/render.py:103   prints [mode], auto only
-   ├─ agent.stream          LangGraph runs the chosen loop: part 3 or part 6
-   ├─ Renderer.model_done   terminal/render.py:78   after each model_step
-   ├─ Renderer.tool_result  terminal/render.py:114   after each tool_step (ReAct)
-   ├─ Conversation.finish   router/conversation.py:50   copies question and answer to the other loop
-   └─ Renderer.turn_done    terminal/render.py:118   once, at the end
+   ├─ Renderer.routed       terminal/render.py:109   prints [mode], auto only
+   ├─ take_snapshot         karen/changes.py:56   notes the files before the message: part 10
+   ├─ show_turn             terminal/chat.py:53   the first attempt
+   │  ├─ send               terminal/chat.py:62   LangGraph runs the chosen loop: part 3 or part 6
+   │  │  ├─ Renderer.model_done   terminal/render.py:84   after each model_step
+   │  │  └─ Renderer.tool_result  terminal/render.py:120   after each tool_step (ReAct)
+   │  └─ Renderer.turn_done    terminal/render.py:124   once, at the end
+   ├─ check_work            karen/check.py:25   if files changed: part 10, which may call show_turn again
+   └─ Conversation.finish   router/conversation.py:61   copies question and answer to the other loop
 ```
 
 Without a router (`--mode react` or `codeact`), `pick` returns the only loop and
@@ -86,8 +95,8 @@ no model is called.
 agent.stream                            LangGraph runs the graph from build_agent
 ├─ model_step                           agent/steps.py:42
 │  ├─ model.invoke                      the OpenRouter request
-│  │  └─ TokenPrinter.on_llm_new_token  terminal/render.py:136
-│  │     └─ Renderer.token              terminal/render.py:66   prints live
+│  │  └─ TokenPrinter.on_llm_new_token  terminal/render.py:142
+│  │     └─ Renderer.token              terminal/render.py:72   prints live
 │  ├─ fill_in_missing_call_fields       agent/steps.py:50
 │  └─ clean_reply                       agent/steps.py:62
 │     └─ clean_nested                   agent/steps.py:75
@@ -174,17 +183,17 @@ agent.stream                              LangGraph runs the graph from build_co
 │  ├─ unfinished                          agent/steps.py:105   reply cut off: nothing runs
 │  ├─ blocks_to_run                       codeact/steps.py:73   again, to get the blocks
 │  ├─ run_block, for each block in order  codeact/steps.py:107
-│  │  ├─ CodePrinter.refused              terminal/render.py:159   block has a problem: not run
-│  │  ├─ CodePrinter.started              terminal/render.py:155
+│  │  ├─ CodePrinter.refused              terminal/render.py:165   block has a problem: not run
+│  │  ├─ CodePrinter.started              terminal/render.py:161
 │  │  ├─ BlockSearch                      codeact/search.py:12   a new one for each block
 │  │  ├─ CodeSession.run                  sandbox/base.py:44   see part 7
 │  │  │  └─ BlockSearch.__call__          codeact/search.py:23   for each web_search in the code
-│  │  │     ├─ CodePrinter.searched       terminal/render.py:162
+│  │  │     ├─ CodePrinter.searched       terminal/render.py:168
 │  │  │     └─ search_web                 tools/web_search/tool.py:42
-│  │  └─ CodePrinter.finished             terminal/render.py:165   not shown when FINAL was called
+│  │  └─ CodePrinter.finished             terminal/render.py:171   not shown when FINAL was called
 │  ├─ FINAL was called: the rest is skipped
 │  │  ├─ answer_text                      codeact/steps.py:122   what the block printed, then the answer
-│  │  ├─ CodePrinter.answered             terminal/render.py:178   the whole answer
+│  │  ├─ CodePrinter.answered             terminal/render.py:184   the whole answer
 │  │  └─ cut                              agent/steps.py:167   the stored answer, over 20,000: part 9
 │  └─ observation                         codeact/observation.py:19   one message for all the results
 │     └─ show                             codeact/observation.py:33   stdout, stderr, exception, each cut
@@ -288,6 +297,51 @@ not follow links inside it, then `.mini-harness` if it is empty. If `real_path`
 finds a link on the way, nothing is deleted. Both loops read the files: ReAct
 with `read_file`, CodeAct code and `bash` by the path in the note.
 
+## 10. Karen: inspecting the work
+
+`run_turn` calls `check_work` after the first attempt. Everything below happens in
+ordinary code, so the working model cannot skip or influence it.
+
+```
+check_work                           karen/check.py:25   WORK_ATTEMPTS = 2 times at most
+├─ take_snapshot                     karen/changes.py:56   the files now, without following links
+│  └─ note_file                      karen/changes.py:77   size, time and text of one file
+│     └─ read_text                   karen/changes.py:92   None if binary, over 200,000 characters or unreadable
+├─ find_changes                      karen/changes.py:111   against the snapshot from before the message
+│  ├─ same                           karen/changes.py:123   text by content, big and binary files by size and time
+│  └─ diff_of                        karen/changes.py:136   a unified diff, or None if a text is not known
+│     no changes: stop, and on the second attempt say it was not checked
+├─ Conversation.answer               router/conversation.py:55   the loop's last answer; none or blank: not checked
+├─ KarenPrinter.checking             terminal/render.py:208   Verdicts: told each step, to show it
+├─ Karen.inspect                     karen/inspect.py:101   a Job: request, last exchange, answer, changes
+│  ├─ Karen._try_once                karen/inspect.py:114   twice at most if she gives no usable report
+│  │  ├─ copy_workspace              karen/inspect.py:157   a temporary folder, removed when she is done
+│  │  │  ├─ skip_names               karen/inspect.py:187   links and .mini-harness are not copied
+│  │  │  └─ name_failures            karen/inspect.py:180   what could not be copied, to tell her and you
+│  │  ├─ docker_code_session         sandbox/docker/session.py:258   her own container, on the copy
+│  │  ├─ inspection_message          karen/prompt.py:49   what she is sent, every text in a code fence
+│  │  │  ├─ show_changes             karen/prompt.py:81   diffs up to DIFF_BUDGET (50,000 characters)
+│  │  │  │  └─ show_change           karen/prompt.py:96   a diff, or why there is none
+│  │  │  └─ fenced                   karen/prompt.py:106
+│  │  ├─ karen_prompt                karen/prompt.py:44   the CodeAct prompt, then her instructions
+│  │  ├─ build_code_agent            codeact/graph.py:13   the loop of part 6, with MAX_STEPS = 20
+│  │  │  └─ Recorder.run             karen/inspect.py:71   keeps what FINAL was given, on its own
+│  │  └─ read_report                 karen/report.py:19   a Report, or None if it is not valid
+│  └─ tokens_used                    karen/inspect.py:146   her tokens, over the replies of both tries
+├─ KarenPrinter.judged               terminal/render.py:212   her verdict and her tokens
+│  └─ print_verdict                  terminal/render.py:250   go or no, each point that failed
+├─ is_go                             karen/report.py:35   the decision: a point or more, all proven with evidence
+│  └─ is_proven                      karen/report.py:30
+└─ no, and the first attempt
+   ├─ KarenPrinter.sent_back         terminal/render.py:228
+   ├─ findings                       karen/report.py:49   a message that says it is from Karen
+   └─ show_turn                      terminal/chat.py:53   the same loop, no routing, a fresh step limit
+```
+
+After the second attempt the loop starts again from `take_snapshot`: she judges
+the files against the snapshot from before your message, and your original
+message. A second no, a go, a report with no points, or no report ends it.
+
 ## Where to start reading
 
 1. `agent/graph.py` (40 lines): the shape of the ReAct loop.
@@ -301,7 +355,9 @@ with `read_file`, CodeAct code and `bash` by the path in the note.
 8. `terminal/chat.py`: how a message goes in and what gets printed.
 9. `sandbox/docker/container.py`: how `bash` is kept in a container.
 10. `workspace/outputs.py`: where long results are saved and when they are deleted.
-11. `cli.py`: how it is all wired together.
+11. `karen/check.py`, then `karen/inspect.py`: when she runs, and how one
+    inspection goes. `karen/prompt.py` is what she is told and sent.
+12. `cli.py`: how it is all wired together.
 
 To watch the loops run without keys or Docker, read `tests/agent/test_loop.py`
 and `tests/codeact/test_loop.py`. They drive the real loops with a scripted model
@@ -320,4 +376,6 @@ and `tests/codeact/test_loop.py`. They drive the real loops with a scripted mode
 | Which blocks were found in a reply | `blocks_to_run`, `codeact/steps.py:73` |
 | What a block gave back | `run_block`, `codeact/steps.py:107` |
 | Why the CodeAct loop went on or stopped | `after_code`, `codeact/steps.py:140` |
+| What Karen is sent | `inspection_message`, `karen/prompt.py:49` |
+| Her report, and whether it passes | `check_work`, `karen/check.py:25`, after `inspect` |
 | What the host sends and gets back | `DockerCodeSession.run`, `sandbox/docker/session.py:186` |
