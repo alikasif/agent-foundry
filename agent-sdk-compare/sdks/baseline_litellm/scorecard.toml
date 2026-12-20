@@ -1,1 +1,82 @@
-# Filled in after the live demo (Task 4).
+# Scores from report/demos/baseline_litellm.md (live run, 2026-12-20).
+# works: true / false from the transcript, "n/a" when the demo cannot show it.
+# support: native (the SDK provides it) / partial / DIY (written by hand).
+# friction: 1 = trivial ... 5 = fought it.
+
+[features.tools]
+works = true
+support = "DIY"
+friction = 2
+note = "Hand-written OpenAI-format schemas and a dispatch on the tool name."
+
+[features.mcp]
+works = true
+support = "DIY"
+friction = 3
+note = "Official mcp client, but listing tools and converting schemas is by hand."
+
+[features.multi_agent]
+works = true
+support = "DIY"
+friction = 3
+note = "Handoff is a stop tool plus a new conversation built from its arguments; the first live run showed the brief must carry enough context."
+
+[features.structured_output]
+works = true
+support = "DIY"
+friction = 2
+note = "submit_decision tool with the pydantic schema; invalid output goes back to the model."
+
+[features.streaming]
+works = true
+support = "DIY"
+friction = 2
+note = "Progress events emitted from the loop; no token streaming."
+
+[features.hitl]
+works = true
+support = "DIY"
+friction = 3
+note = "issue_refund is a stop tool: save state, return AwaitingApproval, resume adds the tool result."
+
+[features.guardrails]
+works = true
+support = "DIY"
+friction = 2
+note = "Cap check before pausing, redaction on every event; in the live run the model capped itself, the code guard fired only in the offline dry run."
+
+[features.persistence]
+works = true
+support = "DIY"
+friction = 3
+note = "Thread state (messages + pending call) saved as JSON; resume on a new agent object worked."
+
+[features.memory]
+works = true
+support = "DIY"
+friction = 2
+note = "remember_preference tool writes a per-customer JSON file, loaded into the refund prompt."
+
+[features.tracing]
+works = true
+support = "DIY"
+friction = 3
+note = "Manual OpenTelemetry spans for agent, chat and tool calls."
+
+[features.provider_swap]
+works = true
+support = "native"
+friction = 1
+note = "LiteLLM: only the model id changed (DeepSeek V4.1 Flash -> V4 Pro)."
+
+[features.testing]
+works = "n/a"
+support = "DIY"
+friction = 2
+note = "No test model; build_agent takes a chat function so a fake can be injected."
+
+[features.deployment]
+works = "n/a"
+support = "DIY"
+friction = 4
+note = "No serving story; you would wrap it in your own web app."

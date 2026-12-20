@@ -1,19 +1,49 @@
 # Agent SDK Compare: refund desk
 
-The same small refund-desk agent built in 9 agent SDKs, each shown working end to end
-through one shared live demo, plus a comparison table.
+The same small refund-desk agent built in 9 agent SDKs. Each one is shown working end
+to end through one shared live demo, and the results go into one comparison table:
+[`report/matrix.md`](report/matrix.md).
 
-Spec and plan: `agent-home/docs/superpowers/specs/2026-12-19-agent-sdk-compare-design.md`
-and `.../plans/2026-12-19-agent-sdk-compare.md`.
+Spec and plan live in agent-home:
+`docs/superpowers/specs/2026-12-19-agent-sdk-compare-design.md` and
+`docs/superpowers/plans/2026-12-19-agent-sdk-compare.md`.
 
-## Models (OpenRouter, prices checked 2026-12-19 from `/api/v1/models`, $ per 1M tokens)
+## Folders
+- `shared/`: what every SDK uses: the agent contract and prompts, mock orders and the
+  refund ledger, the policy MCP server, guardrails, the trace exporter.
+- `sdks/<id>/`: one uv project per SDK. `src/refund_<id>/agent.py` is the file to read;
+  `NOTES.md` is the friction log, `scorecard.toml` the scores.
+- `demo/demo.py`: runs one SDK live through 6 scenarios and writes a transcript.
+- `report/`: transcripts (`demos/`), spend log, `build_matrix.py` and `matrix.md`.
 
+## Setup
+1. Create an OpenRouter key with a **$19 credit limit** and top up $20.
+2. Copy `.env.example` to `.env` (git-ignored) and set `OPENROUTER_API_KEY`. Optional:
+   `MODEL` picks the DeepSeek model for the non-Claude SDKs.
+
+## Run
+```bash
+cd sdks/baseline_litellm
+uv sync
+uv run pytest                                   # offline code checks
+uv run python ../../demo/demo.py --sdk baseline_litellm --scenario 1   # one scenario
+uv run python ../../demo/demo.py --sdk baseline_litellm                # all 6
+uv run python ../../report/build_matrix.py      # rebuild report/matrix.md
+```
+The demo refuses to start once the key has used $15.
+
+## Add an SDK
+1. `sdks/<id>/` with its own `pyproject.toml` (depend on `refund-core` via
+   `[tool.uv.sources] refund-core = { path = "../../shared", editable = true }`).
+2. `src/refund_<id>/agent.py` exposing
+   `build_agent(state_dir, model, trace_file, api_key) -> RefundAgent`, using the SDK's
+   own way for each feature, with `# feature: <name>` ... `# end feature` markers.
+3. `tests/test_smoke.py`, `NOTES.md`, `scorecard.toml`; run the demo; rebuild the matrix.
+
+## Models (OpenRouter, $ per 1M tokens, checked 2026-12-19)
 | Model id | Input | Output | Used by |
 |---|---|---|---|
-| `deepseek/deepseek-v4-flash` | 0.09 | 0.18 | default for the 8 non-Claude SDKs |
-| `deepseek/deepseek-v4-pro` | 0.88 | 1.51 | swap scenario for the 8 non-Claude SDKs |
+| `deepseek/deepseek-v4.1-flash-1017` (`MODEL` in `.env`) | 0.10 | 0.40 | default, 8 non-Claude SDKs |
+| `deepseek/deepseek-v4-pro` | 0.88 | 1.51 | swap scenario, 8 non-Claude SDKs |
 | `anthropic/claude-sonnet-5.5` | 2.00 | 10.00 | Claude Agent SDK default |
 | `anthropic/claude-haiku-5.5` | 0.10 | 0.50 | Claude Agent SDK swap scenario |
-
-Spend: `GET https://openrouter.ai/api/v1/key` returns `usage` (credits used, all time)
-and `limit_remaining`.
