@@ -91,8 +91,9 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "order and the customer's reason. Never repeat card numbers."
     ),
     "refund": (
-        "You are the refund agent. Look up the refund policy for the customer's "
-        "reason with refund_policy. If the customer states a lasting preference for "
+        "You are the refund agent. Check the order and its total with get_order, "
+        "and look up the refund policy for the customer's reason with "
+        "refund_policy. If the customer states a lasting preference for "
         "how refunds are paid (card or store credit), save it with "
         "remember_preference. Use the known preference if there is one, otherwise "
         "refund to card. Then call issue_refund once with the order id, amount, "

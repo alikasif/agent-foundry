@@ -80,7 +80,13 @@ SUBMIT = _tool(
 )
 # end feature
 TRIAGE_TOOLS = [GET_ORDER, HANDOFF, DECLINE]
-REFUND_TOOLS = [REMEMBER, ISSUE, DECLINE, SUBMIT]  # plus the MCP server's tools
+REFUND_TOOLS = [
+    GET_ORDER,
+    REMEMBER,
+    ISSUE,
+    DECLINE,
+    SUBMIT,
+]  # plus the MCP server's tools
 TRIAGE_STOPS = frozenset({"handoff_to_refund", "decline_refund"})
 REFUND_STOPS = frozenset({"issue_refund", "decline_refund", "submit_decision"})
 

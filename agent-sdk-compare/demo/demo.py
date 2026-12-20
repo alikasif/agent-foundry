@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import importlib
 import json
+import logging
 import os
 import shutil
 import sys
@@ -183,19 +184,29 @@ async def main() -> int:
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
 
+    for noisy in ("httpx", "LiteLLM"):  # keep the transcript readable
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     load_dotenv(ROOT / ".env")  # git-ignored; see .env.example
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         print("Set OPENROUTER_API_KEY in agent-sdk-compare/.env first.")
         return 1
-    if (spent := total_spend()) >= SPEND_STOP_USD:
-        print(f"Budget stop: ${spent:.2f} spent (stop at ${SPEND_STOP_USD}).")
+    # The key's own all-time usage is the budget truth; spend.jsonl is a per-demo log
+    # and can lag, because OpenRouter updates usage a little after each call.
+    if (spent := openrouter_usage(api_key)) >= SPEND_STOP_USD:
+        print(
+            f"Budget stop: ${spent:.2f} spent on this key (stop at ${SPEND_STOP_USD})."
+        )
         return 1
 
-    default, swap = MODELS.get(args.sdk, DEEPSEEK)
+    # MODEL in .env picks the DeepSeek model; only the Claude Agent SDK uses Claude.
+    default, swap = MODELS.get(args.sdk) or (
+        os.environ.get("MODEL", DEEPSEEK[0]),
+        DEEPSEEK[1],
+    )
     demo = Demo(args.sdk, (args.model or default, swap), api_key, args.interactive)
     numbers = args.scenario or sorted(SCENARIOS)
-    before = openrouter_usage(api_key)
+    before = spent
     demo.say(f"# {args.sdk} demo, scenarios {numbers}")
     # A failing run stops the demo, but its spend and transcript are still saved.
     try:
@@ -215,7 +226,7 @@ def save(demo: Demo, sdk: str, numbers: list[int], cost: float) -> None:
     suffix = "" if numbers == sorted(SCENARIOS) else "-s" + "".join(map(str, numbers))
     out = REPORT / "demos" / f"{sdk}{suffix}.md"
     out.write_text("\n".join(demo.lines) + "\n", encoding="utf-8")
-    print(f"\nTranscript: {out}  |  total spend so far: ${total_spend():.4f}")
+    print(f"\nTranscript: {out}  |  logged spend so far: ${total_spend():.4f}")
 
 
 if __name__ == "__main__":
