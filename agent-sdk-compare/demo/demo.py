@@ -16,6 +16,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 from refund_core.contract import (
     AwaitingApproval,
     Event,
@@ -181,9 +183,10 @@ async def main() -> int:
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
 
+    load_dotenv(ROOT / ".env")  # git-ignored; see .env.example
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
-        print("Set OPENROUTER_API_KEY first.")
+        print("Set OPENROUTER_API_KEY in agent-sdk-compare/.env first.")
         return 1
     if (spent := total_spend()) >= SPEND_STOP_USD:
         print(f"Budget stop: ${spent:.2f} spent (stop at ${SPEND_STOP_USD}).")

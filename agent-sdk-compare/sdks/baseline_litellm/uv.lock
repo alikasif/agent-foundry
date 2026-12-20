@@ -1736,6 +1736,7 @@ dependencies = [
     { name = "mcp" },
     { name = "opentelemetry-sdk" },
     { name = "pydantic" },
+    { name = "python-dotenv" },
 ]
 
 [package.metadata]
@@ -1743,6 +1744,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=2.3,<3" },
     { name = "opentelemetry-sdk", specifier = ">=1.46.2" },
     { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "python-dotenv", specifier = ">=1.2.4" },
 ]
 
 [package.metadata.requires-dev]
