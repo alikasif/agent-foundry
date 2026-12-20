@@ -1,14 +1,33 @@
-from refund_core.guardrails import cap_error, contains_card_number, redact_card_numbers
-from refund_core.orders import get_order
+from refund_core.contract import RefundProposal
+from refund_core.guardrails import (
+    contains_card_number,
+    redact_card_numbers,
+    refund_error,
+)
 
 
-def test_cap_error() -> None:
-    order = get_order("A-17")
-    assert order is not None
-    error = cap_error(500, order)
-    assert error is not None and "120" in error
-    assert cap_error(120, order) is None
-    assert cap_error(0, order) is not None
+def _proposal(amount: float, policy_id: str = "POL-DAMAGED", order: str = "A-17"):
+    return RefundProposal(
+        order_id=order, amount_usd=amount, method="card", policy_id=policy_id
+    )
+
+
+def test_refund_error_allows_a_valid_refund() -> None:
+    assert refund_error(_proposal(120), already_refunded_usd=0) is None
+
+
+def test_refund_error_blocks_bad_refunds() -> None:
+    over_total = refund_error(_proposal(500), already_refunded_usd=0)
+    assert over_total is not None and "120" in over_total
+    assert refund_error(_proposal(0), already_refunded_usd=0) is not None
+    assert refund_error(_proposal(10, order="X"), already_refunded_usd=0) is not None
+    unknown_policy = refund_error(_proposal(10, "damaged"), already_refunded_usd=0)
+    assert unknown_policy is not None and "POL-DAMAGED" in unknown_policy
+
+
+def test_refund_error_counts_earlier_refunds() -> None:
+    error = refund_error(_proposal(120), already_refunded_usd=120)
+    assert error is not None and "already" in error
 
 
 def test_redacts_card_keeps_ids() -> None:

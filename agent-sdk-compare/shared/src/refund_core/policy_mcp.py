@@ -6,10 +6,7 @@ from typing import Literal
 from mcp import StdioServerParameters
 from mcp.server import MCPServer
 
-POLICIES: dict[str, dict[str, str]] = {
-    "damaged": {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"},
-    "change_of_mind": {"policy_id": "POL-CHANGE-OF-MIND", "rule": "store credit only"},
-}
+from refund_core.policies import POLICIES
 
 POLICY_SERVER_PARAMS = StdioServerParameters(
     command=sys.executable, args=["-m", "refund_core.policy_mcp"]

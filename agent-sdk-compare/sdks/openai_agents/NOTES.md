@@ -1,0 +1,35 @@
+# openai_agents: notes
+
+OpenAI Agents SDK 0.28 on OpenRouter through `OpenAIChatCompletionsModel`
+(Chat Completions, since OpenRouter has no Responses API for these models).
+
+## How each feature maps (checked against current docs with ctx7)
+| Feature | Agents SDK way | Native? |
+|---|---|---|
+| tools | `@function_tool` with a typed `RunContextWrapper` | native |
+| MCP | `MCPServerStdio` on the agent (works with mcp v2) | native |
+| multi-agent | `handoffs=[refund]` on the triage agent | native |
+| structured output | `output_type` was ignored by DeepSeek (markdown back); a `submit_result` tool plus a custom `tool_use_behavior` stop rule | partial |
+| streaming | `Runner.run_streamed` + `stream_events()` | native |
+| HITL | `needs_approval=True`, `result.interruptions`, `state.approve/reject` | native |
+| guardrails | `@tool_input_guardrail` with `pre_approval_tool_input_guardrails=True`, calling the shared `refund_error` | native hook, shared rule |
+| persistence | `RunState.to_json()` / `RunState.from_json(..., context_override=...)`; we store the JSON | native |
+| memory | none built in for long-term facts (sessions are chat history); JSON file + dynamic instructions | DIY |
+| tracing | own tracing (exports to OpenAI); a `TracingProcessor` bridges spans to OTel; `set_trace_processors` is process-wide | partial |
+| model via OpenRouter | `AsyncOpenAI(base_url=...)` + `OpenAIChatCompletionsModel` | native |
+| testing | no fake model shipped; tests would subclass `Model` | DIY |
+| deployment | none; run inside your own service | DIY |
+
+## Friction log
+- Triage with an `output_type` answered itself instead of handing off; triage now has
+  plain text output and only declines in text.
+- DeepSeek V4.1 Flash ignored `output_type`'s JSON schema and wrote markdown. Switched to
+  a `submit_result` stop tool; with plain `StopAtTools` the model submitted an empty
+  result at once, so a custom stop rule accepts only a valid result.
+- Without forced tool use the refund agent sometimes ended with prose; `tool_choice=
+  "required"` + `reset_tool_choice=False` fixed it on Flash.
+- **Provider swap failed:** the same code on DeepSeek V4 Pro gets HTTP 400 "Provider
+  returned error" on the first refund-agent call after the handoff. With
+  `tool_choice="auto"` V4 Pro works. So the swap needs a code change here; baseline and
+  LangGraph swapped with only the model id.
+- `set_trace_processors` is global: two agents in one process share one processor.
