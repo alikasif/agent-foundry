@@ -2,12 +2,11 @@ Shared agents, skills, rules and coding standards now live in the Home Repo: D:\
 
 ## Coding standards
 
-Before planning, writing or reviewing code in any project here, you MUST read and follow:
-- [`.claude/rules/coding.md`](rules/coding.md): long-term thinking, task sizing, approval gates.
-- [`docs/coding-workflow.md`](../docs/coding-workflow.md): what each plan contains, slices, final report.
-- [`docs/coding-standards.md`](../docs/coding-standards.md): code quality rules, tooling, git workflow.
-
-These files and `rules/project-structure.md` are copies. Edit them in `agent-home`, then run its `scripts/sync-standards.ps1`.
+Before planning, writing or reviewing code in any project here, you MUST read and follow these files in `agent-home` (the control tower; no copies are kept here, to avoid drift):
+- `D:\GitHub\agent-home\.claude\rules\coding.md`: long-term thinking, task sizing, approval gates (including FinOps sign-off).
+- `D:\GitHub\agent-home\docs\coding-workflow.md`: what each plan contains, slices, final report.
+- `D:\GitHub\agent-home\docs\coding-standards.md`: code quality rules, tooling, git workflow.
+- `D:\GitHub\agent-home\rules\project-structure.md`: project layout.
 
 ## Agent skills
 
