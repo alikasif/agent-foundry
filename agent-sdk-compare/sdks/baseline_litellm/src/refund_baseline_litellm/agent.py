@@ -32,7 +32,7 @@ from refund_core.contract import (
     RefundProposal,
     RefundRequest,
 )
-from refund_core.guardrails import cap_error, redact_card_numbers
+from refund_core.guardrails import redact_card_numbers, refund_error
 from refund_core.orders import Ledger, get_order, ledger_path
 from refund_core.policy_mcp import POLICY_SERVER_PARAMS
 from refund_core.tracing import AGENT_NAME, OPERATION, JsonlSpanExporter
@@ -279,17 +279,16 @@ class BaselineAgent:
     def _blocked(self, call: ToolCall) -> str | None:
         """Why a stop-tool call goes back to the model instead of stopping."""
         # feature: guardrails
-        if call.name == "issue_refund":
-            order = get_order(call.args.get("order_id", ""))
-            if order is None:
-                return "Unknown order."
-            return cap_error(float(call.args.get("amount_usd", 0)), order)
+        schema = {"issue_refund": RefundProposal, "submit_decision": RefundDecision}
+        try:
+            parsed = schema[call.name].model_validate(call.args)
+        except KeyError:
+            return None
+        except ValidationError as exc:
+            return str(exc)
+        if isinstance(parsed, RefundProposal):
+            return refund_error(parsed, self._ledger.refunded_total(parsed.order_id))
         # end feature
-        if call.name == "submit_decision":
-            try:
-                RefundDecision.model_validate(call.args)
-            except ValidationError as exc:
-                return str(exc)
         return None
 
     async def _run(self, call: ToolCall, run: AgentRun) -> Any:
