@@ -16,3 +16,12 @@
 {"sdk": "openai_agents", "scenarios": [6], "usd": 0.002207896999999903}
 {"sdk": "openai_agents", "scenarios": [6], "usd": 0.004743327999999991}
 {"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0026218900000003487}
+{"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0026493759999999256}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": -0.0005693209999995119}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.002281480000000613}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0007000970000001772}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.002380989999999805}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0019329900000002453}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0022012599999996496}
+{"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003405977999999976}
