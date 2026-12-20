@@ -1,0 +1,17 @@
+# One lint config for every project in this folder. Code here is read far more
+# often than it is written, so the rules favour readability over brevity.
+line-length = 88
+target-version = "py313"
+src = ["shared/src", "sdks/*/src", "demo"]
+
+[lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "BLE", "C90", "PLR"]
+ignore = ["PLR2004"]  # magic numbers: mock data and demo amounts are clearer inline
+
+[lint.mccabe]
+max-complexity = 8
+
+[lint.pylint]
+max-args = 5
+max-branches = 8
+max-statements = 30
