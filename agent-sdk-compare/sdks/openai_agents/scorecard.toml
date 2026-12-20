@@ -1,0 +1,79 @@
+# Scores from report/demos/openai_agents.md (live run, 2026-12-20).
+
+[features.tools]
+works = true
+support = "native"
+friction = 1
+note = "@function_tool with typed RunContextWrapper."
+
+[features.mcp]
+works = true
+support = "native"
+friction = 1
+note = "MCPServerStdio on the agent; works with mcp v2."
+
+[features.multi_agent]
+works = true
+support = "native"
+friction = 2
+note = "handoffs=[refund]; triage had to drop output_type or it answered instead of handing off."
+
+[features.structured_output]
+works = true
+support = "partial"
+friction = 4
+note = "DeepSeek ignored output_type; needed a submit_result tool, a custom stop rule and forced tool choice."
+
+[features.streaming]
+works = true
+support = "native"
+friction = 1
+note = "run_streamed + stream_events with item types."
+
+[features.hitl]
+works = true
+support = "native"
+friction = 1
+note = "needs_approval=True, interruptions, state.approve/reject."
+
+[features.guardrails]
+works = true
+support = "native"
+friction = 2
+note = "@tool_input_guardrail checked before approval (pre_approval_tool_input_guardrails)."
+
+[features.persistence]
+works = true
+support = "native"
+friction = 2
+note = "RunState to_json/from_json with context_override; we choose where to store it."
+
+[features.memory]
+works = true
+support = "DIY"
+friction = 2
+note = "No long-term store; JSON file plus dynamic instructions."
+
+[features.tracing]
+works = true
+support = "partial"
+friction = 3
+note = "Own tracing system; a TracingProcessor bridges to OTel; processors are process-wide."
+
+[features.provider_swap]
+works = false
+support = "partial"
+friction = 4
+note = "DeepSeek V4 Pro returns HTTP 400 with tool_choice=required after the handoff; works only after changing it to auto."
+
+[features.testing]
+works = "n/a"
+support = "DIY"
+friction = 3
+note = "No fake model shipped; subclass Model for offline tests."
+
+[features.deployment]
+works = "n/a"
+support = "DIY"
+friction = 4
+note = "No serving story; run it inside your own service."

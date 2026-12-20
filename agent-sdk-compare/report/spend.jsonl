@@ -6,3 +6,13 @@
 {"sdk": "langgraph", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0035873259999998908}
 {"sdk": "baseline_litellm", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.00982806000000025}
 {"sdk": "langgraph", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.007132117000000271}
+{"sdk": "openai_agents", "scenarios": [1], "usd": 0.0}
+{"sdk": "openai_agents", "scenarios": [1], "usd": 0.00020596599999933574}
+{"sdk": "openai_agents", "scenarios": [1], "usd": 0.0006557230000003855}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0010059940000006762}
+{"sdk": "openai_agents", "scenarios": [2, 5], "usd": 0.003938628999999416}
+{"sdk": "openai_agents", "scenarios": [6], "usd": 0.00022179599999994082}
+{"sdk": "openai_agents", "scenarios": [6], "usd": 0.002207896999999903}
+{"sdk": "openai_agents", "scenarios": [6], "usd": 0.004743327999999991}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0026218900000003487}
