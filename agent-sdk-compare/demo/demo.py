@@ -29,7 +29,7 @@ from refund_core.contract import (
 )
 from refund_core.guardrails import contains_card_number, redact_card_numbers
 from refund_core.orders import Ledger, ledger_path
-from refund_core.tracing import OPERATION, read_spans
+from refund_core.tracing import OPERATION, SPAN_KIND, read_spans
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "report"
@@ -167,10 +167,10 @@ class Demo:
         counts: dict[str, int] = {}
         for span in spans:
             attributes = span["attributes"]
-            operation = (
-                attributes.get(OPERATION) if isinstance(attributes, dict) else None
-            )
-            key = str(operation or "other")
+            if not isinstance(attributes, dict):
+                attributes = {}
+            kind = attributes.get(OPERATION) or attributes.get(SPAN_KIND)
+            key = str(kind or "other").lower()
             counts[key] = counts.get(key, 0) + 1
         self.say(f"**Spans:** {counts}")
         leaked = any(contains_card_number(text) for text in self.agent_output)
