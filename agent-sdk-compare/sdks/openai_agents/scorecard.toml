@@ -22,7 +22,7 @@ note = "handoffs=[refund]; triage had to drop output_type or it answered instead
 works = true
 support = "partial"
 friction = 4
-note = "DeepSeek ignored output_type; needed a submit_result tool, a custom stop rule and forced tool choice."
+note = "submit_result tool + stop rule + forced tool choice; can answer too early (s5 run 1)."
 
 [features.streaming]
 works = true
@@ -46,7 +46,7 @@ note = "@tool_input_guardrail checked before approval (pre_approval_tool_input_g
 works = true
 support = "native"
 friction = 2
-note = "RunState to_json/from_json with context_override. In the final run scenario 3 declined before approval (forced-tool flake); resume worked in earlier runs."
+note = "RunState to_json/from_json with context_override; resume after restart shown in scenario 3."
 
 [features.memory]
 works = true

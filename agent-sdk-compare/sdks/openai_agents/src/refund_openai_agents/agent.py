@@ -280,11 +280,20 @@ def issue_refund(
 
 # feature: structured_output
 @function_tool
-def submit_result(result: RefundResult) -> str:
+def submit_result(ctx: RunContextWrapper[Desk], result: RefundResult) -> str:
     """Finish: submit the refund decision, or a decline_reason if there is none."""
-    if result.decision is None and not result.decline_reason:
-        return "error: submit either a decision or a decline_reason"
+    if error := result_error(result, ctx.context.ledger):
+        return f"error: {error}"
     return result.model_dump_json()
+
+
+def result_error(result: RefundResult, ledger: Ledger) -> str | None:
+    """Why the answer can't be accepted yet; forced tool calls invite early answers."""
+    if result.decision is None:
+        return None if result.decline_reason else "give a decision or a decline_reason"
+    if not ledger.issued(result.decision.refund_id):
+        return "no such refund_id: call issue_refund and wait for its refund_id"
+    return None
 
 
 def stop_on_valid_result(

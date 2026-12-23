@@ -58,3 +58,6 @@
 {"sdk": "claude_agent_sdk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0008489799999997771}
 {"sdk": "claude_agent_sdk", "scenarios": [1], "usd": 0.01136960000000009}
 {"sdk": "claude_agent_sdk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0811650299999993}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0014837230000006585}
+{"sdk": "baseline_litellm", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003275542999999992}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0009632469999996118}
