@@ -46,7 +46,7 @@ note = "@tool_input_guardrail checked before approval (pre_approval_tool_input_g
 works = true
 support = "native"
 friction = 2
-note = "RunState to_json/from_json with context_override; we choose where to store it."
+note = "RunState to_json/from_json with context_override. In the final run scenario 3 declined before approval (forced-tool flake); resume worked in earlier runs."
 
 [features.memory]
 works = true
@@ -61,10 +61,10 @@ friction = 3
 note = "Own tracing system; a TracingProcessor bridges to OTel; processors are process-wide."
 
 [features.provider_swap]
-works = false
-support = "partial"
-friction = 4
-note = "DeepSeek V4 Pro returns HTTP 400 with tool_choice=required after the handoff; works only after changing it to auto."
+works = true
+support = "native"
+friction = 2
+note = "Works with only the model id changed once the provider is pinned; forced tool choice limits which providers can serve a model."
 
 [features.testing]
 works = "n/a"

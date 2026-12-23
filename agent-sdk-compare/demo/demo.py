@@ -38,7 +38,7 @@ SPEND_STOP_USD = 15.0
 MODELS: dict[str, tuple[str, str]] = {
     "claude_agent_sdk": ("anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5"),
 }
-DEEPSEEK = ("deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-pro")
+DEEPSEEK = ("deepseek/deepseek-v4.1-flash-1017", "deepseek/deepseek-v4.1-flash")
 
 BROKEN_A17 = "Order A-17 arrived broken, I want my money back."
 

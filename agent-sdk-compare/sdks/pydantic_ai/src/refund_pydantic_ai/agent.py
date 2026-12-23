@@ -32,7 +32,11 @@ from pydantic_ai import (
 )
 from pydantic_ai.capabilities import Instrumentation
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.models.openrouter import OpenRouterModel
+from pydantic_ai.models.openrouter import (
+    OpenRouterModel,
+    OpenRouterModelSettings,
+    OpenRouterProviderConfig,
+)
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 
 from refund_core.contract import (
@@ -51,6 +55,7 @@ from refund_core.contract import (
 from refund_core.guardrails import redact_card_numbers, refund_error
 from refund_core.orders import Ledger, ledger_path
 from refund_core.orders import get_order as find_order
+from refund_core.routing import provider_routing
 from refund_core.tracing import JsonlSpanExporter
 
 
@@ -86,7 +91,13 @@ def build_agent(
     state_dir: Path, model: str, trace_file: Path, api_key: str
 ) -> "PydanticAIAgent":
     """Create the refund agent backed by OpenRouter."""
-    chat = OpenRouterModel(model, provider=OpenRouterProvider(api_key=api_key))
+    chat = OpenRouterModel(
+        model,
+        provider=OpenRouterProvider(api_key=api_key),
+        settings=OpenRouterModelSettings(
+            openrouter_provider=OpenRouterProviderConfig(**provider_routing(model))
+        ),
+    )
     # feature: tracing
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(JsonlSpanExporter(trace_file)))

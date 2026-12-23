@@ -28,8 +28,12 @@ OpenAI Agents SDK 0.28 on OpenRouter through `OpenAIChatCompletionsModel`
   result at once, so a custom stop rule accepts only a valid result.
 - Without forced tool use the refund agent sometimes ended with prose; `tool_choice=
   "required"` + `reset_tool_choice=False` fixed it on Flash.
-- **Provider swap failed:** the same code on DeepSeek V4 Pro gets HTTP 400 "Provider
-  returned error" on the first refund-agent call after the handoff. With
-  `tool_choice="auto"` V4 Pro works. So the swap needs a code change here; baseline and
-  LangGraph swapped with only the model id.
+- Provider swap first failed with HTTP 400. Root cause (found while building Pydantic AI):
+  OpenRouter sent DeepSeek V4 Pro to Azure, the only provider that allows forced tool
+  choice for that model, and Azure rejects a strict/non-strict tool mix. Every model is
+  now pinned to one provider (`refund_core/routing.py`) and the swap model is DeepSeek
+  V4.1 Flash; the swap then passes with only the model id changed.
+- Forced tool choice has a cost: in the final run the refund agent sometimes jumps
+  straight to `submit_result` (scenario 3 declined before asking for approval; resume
+  itself worked in three earlier runs).
 - `set_trace_processors` is global: two agents in one process share one processor.

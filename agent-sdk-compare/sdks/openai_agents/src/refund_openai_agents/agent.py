@@ -62,13 +62,8 @@ from refund_core.contract import (
 from refund_core.guardrails import redact_card_numbers, refund_error
 from refund_core.orders import Ledger, ledger_path
 from refund_core.orders import get_order as find_order
+from refund_core.routing import provider_routing
 from refund_core.tracing import AGENT_NAME, OPERATION, JsonlSpanExporter
-
-# feature: guardrails
-RUN_CONFIG = RunConfig(
-    tool_execution=ToolExecutionConfig(pre_approval_tool_input_guardrails=True)
-)
-# end feature
 
 
 @dataclass
@@ -100,7 +95,13 @@ def build_agent(
     """Create the refund agent backed by OpenRouter's OpenAI-compatible API."""
     client = AsyncOpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1")
     chat = OpenAIChatCompletionsModel(model=model, openai_client=client)
-    return OpenAIAgentsAgent(state_dir, chat, trace_file)
+    run_config = RunConfig(
+        model_settings=ModelSettings(extra_body={"provider": provider_routing(model)}),
+        # feature: guardrails
+        tool_execution=ToolExecutionConfig(pre_approval_tool_input_guardrails=True),
+        # end feature
+    )
+    return OpenAIAgentsAgent(state_dir, chat, trace_file, run_config)
 
 
 class OpenAIAgentsAgent:
@@ -112,10 +113,15 @@ class OpenAIAgentsAgent:
     }
 
     def __init__(
-        self, state_dir: Path, chat: OpenAIChatCompletionsModel, trace_file: Path
+        self,
+        state_dir: Path,
+        chat: OpenAIChatCompletionsModel,
+        trace_file: Path,
+        run_config: RunConfig,
     ) -> None:
         self._dir = state_dir
         self._chat = chat
+        self._run_config = run_config
         # feature: tracing
         provider = TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(JsonlSpanExporter(trace_file)))
@@ -133,7 +139,7 @@ class OpenAIAgentsAgent:
                 request.message,
                 context=desk,
                 max_turns=MAX_TURNS,
-                run_config=RUN_CONFIG,
+                run_config=self._run_config,
             )
             return await self._finish(thread_id, desk, result, on_event)
 
@@ -161,7 +167,11 @@ class OpenAIAgentsAgent:
                     state.reject(interruption)
             # end feature
             result = Runner.run_streamed(
-                triage, state, context=desk, max_turns=MAX_TURNS, run_config=RUN_CONFIG
+                triage,
+                state,
+                context=desk,
+                max_turns=MAX_TURNS,
+                run_config=self._run_config,
             )
             return await self._finish(thread_id, desk, result, on_event)
 

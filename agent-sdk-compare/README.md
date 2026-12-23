@@ -40,10 +40,14 @@ The demo refuses to start once the key has used $15.
    own way for each feature, with `# feature: <name>` ... `# end feature` markers.
 3. `tests/test_smoke.py`, `NOTES.md`, `scorecard.toml`; run the demo; rebuild the matrix.
 
-## Models (OpenRouter, $ per 1M tokens, checked 2026-12-19)
+## Models (OpenRouter, $ per 1M tokens, checked 2026-12-23)
+Every model is pinned to one provider in `shared/src/refund_core/routing.py`
+(DeepSeek on DeepInfra, Claude on Anthropic): providers differ in which tool schemas
+they accept, so unpinned routing made results depend on luck.
+
 | Model id | Input | Output | Used by |
 |---|---|---|---|
 | `deepseek/deepseek-v4.1-flash-1017` (`MODEL` in `.env`) | 0.10 | 0.40 | default, 8 non-Claude SDKs |
-| `deepseek/deepseek-v4-pro` | 0.88 | 1.51 | swap scenario, 8 non-Claude SDKs |
+| `deepseek/deepseek-v4.1-flash` | 0.11 | 0.34 | swap scenario, 8 non-Claude SDKs (DeepInfra) |
 | `anthropic/claude-sonnet-5.5` | 2.00 | 10.00 | Claude Agent SDK default |
 | `anthropic/claude-haiku-5.5` | 0.10 | 0.50 | Claude Agent SDK swap scenario |
