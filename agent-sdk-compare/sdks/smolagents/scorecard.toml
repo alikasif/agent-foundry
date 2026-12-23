@@ -1,0 +1,79 @@
+# Scores from report/demos/smolagents.md (live run, 2026-12-23).
+
+[features.tools]
+works = true
+support = "native"
+friction = 3
+note = "@tool needs docstring Args; an argument named `method` breaks the call."
+
+[features.mcp]
+works = true
+support = "DIY"
+friction = 4
+note = "MCPClient (mcpadapt) fails to import with mcp v2; official client in a tool."
+
+[features.multi_agent]
+works = true
+support = "native"
+friction = 2
+note = "managed_agents; the manager gets a long report from the refund agent."
+
+[features.structured_output]
+works = true
+support = "partial"
+friction = 2
+note = "final_answer_checks validates final_answer as RefundResult."
+
+[features.streaming]
+works = true
+support = "native"
+friction = 2
+note = "step_callbacks; sync library, so events are sent back to the loop."
+
+[features.hitl]
+works = true
+support = "DIY"
+friction = 4
+note = "No approval primitive; the tool saves the proposal and calls agent.interrupt()."
+
+[features.guardrails]
+works = true
+support = "DIY"
+friction = 1
+note = "refund_error in the tool before the stop. Cap path not hit live (model proposed $120)."
+
+[features.persistence]
+works = true
+support = "DIY"
+friction = 4
+note = "Memory cannot be saved; resume is a new run seeded with the saved brief."
+
+[features.memory]
+works = true
+support = "DIY"
+friction = 2
+note = "No long-term store; JSON file added to the instructions."
+
+[features.tracing]
+works = true
+support = "partial"
+friction = 2
+note = "OpenInference spans (not GenAI semconv) via the global provider."
+
+[features.provider_swap]
+works = true
+support = "native"
+friction = 1
+note = "Only the model id changed."
+
+[features.testing]
+works = "n/a"
+support = "DIY"
+friction = 3
+note = "No fake model in the library."
+
+[features.deployment]
+works = "n/a"
+support = "partial"
+friction = 3
+note = "GradioUI for a chat demo; no serving API."

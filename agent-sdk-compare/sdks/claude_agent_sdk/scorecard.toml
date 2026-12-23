@@ -1,0 +1,79 @@
+# Scores from report/demos/claude_agent_sdk.md (live run, 2026-12-23).
+
+[features.tools]
+works = true
+support = "native"
+friction = 2
+note = "@tool + in-process SDK MCP server; JSON-schema dicts, mcp__desk__ names."
+
+[features.mcp]
+works = true
+support = "native"
+friction = 1
+note = "stdio server entry in mcp_servers."
+
+[features.multi_agent]
+works = true
+support = "partial"
+friction = 4
+note = "Subagents exist, but defer inside one does not pause the run; hand-off in code."
+
+[features.structured_output]
+works = true
+support = "native"
+friction = 1
+note = "output_format JSON schema -> structured_output."
+
+[features.streaming]
+works = true
+support = "native"
+friction = 1
+note = "query() message stream; ToolUseBlocks become events."
+
+[features.hitl]
+works = true
+support = "native"
+friction = 2
+note = "PreToolUse hook returns defer; deferred_tool_use on the result."
+
+[features.guardrails]
+works = true
+support = "DIY"
+friction = 1
+note = "refund_error in the same hook, denied before deferring. Cap path not hit live."
+
+[features.persistence]
+works = true
+support = "native"
+friction = 1
+note = "Resume with the session id and no prompt; the hook fires again."
+
+[features.memory]
+works = true
+support = "DIY"
+friction = 2
+note = "Agent memory is per agent, not per customer; JSON file in the prompt."
+
+[features.tracing]
+works = true
+support = "DIY"
+friction = 3
+note = "CLI exports OTLP from its own process only; spans built from the stream."
+
+[features.provider_swap]
+works = true
+support = "native"
+friction = 1
+note = "Only the model id changed (Sonnet -> Haiku)."
+
+[features.testing]
+works = "n/a"
+support = "DIY"
+friction = 3
+note = "No fake model; the testing module only checks session stores."
+
+[features.deployment]
+works = "n/a"
+support = "partial"
+friction = 3
+note = "Runs where the CLI runs (containers, hosting guide); no serving API."

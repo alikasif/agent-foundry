@@ -15,6 +15,7 @@ from opentelemetry.sdk.trace.export import (
 
 OPERATION = "gen_ai.operation.name"
 AGENT_NAME = "gen_ai.agent.name"
+SPAN_KIND = "openinference.span.kind"  # used where GenAI conventions are not
 
 
 class JsonlSpanExporter(SpanExporter):

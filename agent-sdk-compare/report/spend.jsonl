@@ -45,3 +45,16 @@
 {"sdk": "strands", "scenarios": [4], "usd": 0.0001339409999996377}
 {"sdk": "strands", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0021796390000003996}
 {"sdk": "strands", "scenarios": [1], "usd": 0.0}
+{"sdk": "smolagents", "scenarios": [1, 3], "usd": 0.005093979000000637}
+{"sdk": "smolagents", "scenarios": [1, 3], "usd": 0.0025983249999992353}
+{"sdk": "smolagents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0038666250000005675}
+{"sdk": "smolagents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.004789120999999952}
+{"sdk": "smolagents", "scenarios": [1], "usd": 0.0}
+{"sdk": "smolagents", "scenarios": [1], "usd": 0.00038672699999953153}
+{"sdk": "claude_agent_sdk", "scenarios": [1, 3], "usd": 0.0}
+{"sdk": "claude_agent_sdk", "scenarios": [1, 3], "usd": 0.0005100249999996365}
+{"sdk": "claude_agent_sdk", "scenarios": [1, 3], "usd": 0.002964285000000011}
+{"sdk": "claude_agent_sdk", "scenarios": [1, 3], "usd": 0.0006809900000002145}
+{"sdk": "claude_agent_sdk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0008489799999997771}
+{"sdk": "claude_agent_sdk", "scenarios": [1], "usd": 0.01136960000000009}
+{"sdk": "claude_agent_sdk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0811650299999993}
