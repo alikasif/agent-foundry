@@ -182,13 +182,15 @@ class StrandsAgent:
 
     def _outcome(self, thread_id: str, desk: Desk, result: MultiAgentResult) -> Outcome:
         """Pause on the approval interrupt, otherwise map the refund agent's answer."""
-        # feature: hitl
         if result.status == Status.INTERRUPTED:
             interrupt = result.interrupts[0]
+            # feature: persistence
             thread = {"customer_id": desk.customer_id, "interrupt_id": interrupt.id}
             self._save_thread(thread_id, thread)
+            # end feature
+            # feature: hitl
             return AwaitingApproval(RefundProposal.model_validate(interrupt.reason))
-        # end feature
+            # end feature
         self._thread_file(thread_id).unlink(missing_ok=True)
         return _answer(result)
 

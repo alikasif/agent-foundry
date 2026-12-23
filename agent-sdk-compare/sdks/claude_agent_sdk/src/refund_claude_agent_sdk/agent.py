@@ -221,15 +221,17 @@ class ClaudeAgent:
 
     def _outcome(self, thread_id: str, desk: Desk, result: ResultMessage) -> Outcome:
         """Pause on a deferred refund, otherwise map the typed answer."""
-        # feature: hitl
         if result.deferred_tool_use is not None:
+            # feature: persistence
             saved = {"customer_id": desk.customer_id, "session_id": result.session_id}
             path = self._thread_file(thread_id)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(saved), "utf-8")
+            # end feature
+            # feature: hitl
             proposal = RefundProposal.model_validate(result.deferred_tool_use.input)
             return AwaitingApproval(proposal)
-        # end feature
+            # end feature
         return _answer(result)
 
     # feature: streaming

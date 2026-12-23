@@ -202,8 +202,8 @@ class PydanticAIAgent:
         conversation: Conversation,
     ) -> Outcome:
         """Pause on pending approvals, otherwise map the typed result."""
-        # feature: hitl
         if isinstance(output, DeferredToolRequests):
+            # feature: persistence
             saved = {
                 "customer_id": desk.customer_id,
                 "conversation": ConversationTypeAdapter.dump_json(
@@ -212,9 +212,11 @@ class PydanticAIAgent:
             }
             self._thread_file(thread_id).parent.mkdir(parents=True, exist_ok=True)
             self._thread_file(thread_id).write_text(json.dumps(saved), encoding="utf-8")
+            # end feature
+            # feature: hitl
             args = output.approvals[0].args_as_dict()
             return AwaitingApproval(RefundProposal.model_validate(args))
-        # end feature
+            # end feature
         if output.decision is None:
             return Declined(redact_card_numbers(output.decline_reason or "no decision"))
         summary = redact_card_numbers(output.decision.summary)

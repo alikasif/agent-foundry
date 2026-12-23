@@ -123,16 +123,17 @@ class AdkAgent:
                 await sessions.create_session(
                     app_name=APP, user_id=customer_id, session_id=thread_id
                 )
-            runner = Runner(
+            # Closing the runner is what closes the MCP toolset and its subprocess.
+            async with Runner(
                 app_name=APP, agent=self._agents(), session_service=sessions
-            )
-            # feature: streaming
-            async for event in runner.run_async(
-                user_id=customer_id, session_id=thread_id, new_message=message
-            ):
-                for text in _describe(event):
-                    await on_event(Event(event.author, redact_card_numbers(text)))
-            # end feature
+            ) as runner:
+                # feature: streaming
+                async for event in runner.run_async(
+                    user_id=customer_id, session_id=thread_id, new_message=message
+                ):
+                    for text in _describe(event):
+                        await on_event(Event(event.author, redact_card_numbers(text)))
+                # end feature
             session = await _find_session(sessions, thread_id)
         assert session is not None  # created above
         return _outcome(session)
@@ -144,7 +145,6 @@ class AdkAgent:
         )
 
     def _agents(self) -> LlmAgent:
-        # feature: multi_agent
         refund = LlmAgent(
             name="refund",
             model=self._chat,
@@ -158,6 +158,7 @@ class AdkAgent:
             output_schema=RefundResult,
             output_key="refund_result",
         )
+        # feature: multi_agent
         return LlmAgent(
             name="triage",
             model=self._chat,

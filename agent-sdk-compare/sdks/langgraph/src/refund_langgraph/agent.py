@@ -179,6 +179,7 @@ class LangGraphAgent:
             response_format=ToolStrategy(TriageResult),
             name="triage",
         )
+        # end feature
         refund = create_agent(
             self._chat,
             tools=[
@@ -193,6 +194,7 @@ class LangGraphAgent:
             name="refund",
         )
 
+        # feature: multi_agent
         async def hand_off(
             state: DeskState, runtime: Runtime[Customer]
         ) -> dict[str, Any]:

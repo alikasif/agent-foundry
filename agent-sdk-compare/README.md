@@ -38,12 +38,20 @@ The demo refuses to start once the key has used $15.
 2. `src/refund_<id>/agent.py` exposing
    `build_agent(state_dir, model, trace_file, api_key) -> RefundAgent`, using the SDK's
    own way for each feature, with `# feature: <name>` ... `# end feature` markers.
+   Markers are never nested, and mark only what a feature adds, so columns compare:
+   - `multi_agent`: the triage agent and the hand-off. The refund agent is the main
+     agent and stays unmarked.
+   - `hitl`: asking for approval and applying the answer. The ledger write stays
+     unmarked; saving the paused run is `persistence`.
+   - `tools`: the plain tools. Lines a tool needs for another feature carry that
+     feature's marker.
 3. `tests/test_smoke.py`, `NOTES.md`, `scorecard.toml`; run the demo; rebuild the matrix.
 
 ## Models (OpenRouter, $ per 1M tokens, checked 2026-12-23)
-Every model is pinned to one provider in `shared/src/refund_core/routing.py`
-(DeepSeek on DeepInfra, Claude on Anthropic): providers differ in which tool schemas
-they accept, so unpinned routing made results depend on luck.
+Every DeepSeek model is pinned to DeepInfra in `shared/src/refund_core/routing.py`:
+providers differ in which tool schemas they accept, so unpinned routing made results
+depend on luck. The Claude Agent SDK reaches OpenRouter through its
+Anthropic-compatible endpoint, which takes no provider setting, so Claude is not pinned.
 
 | Model id | Input | Output | Used by |
 |---|---|---|---|
