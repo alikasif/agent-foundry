@@ -161,9 +161,7 @@ class StrandsAgent:
             model=self._chat,
             name="refund",
             description="Checks the refund policy and issues the refund.",
-            system_prompt=SYSTEM_PROMPTS["refund"].replace(
-                "call decline_refund", "give a decline_reason in your answer"
-            ),
+            system_prompt=SYSTEM_PROMPTS["refund"],
             tools=[get_order, _issue_refund(desk.ledger), _remember(memory), *policy],
             plugins=[_memory_manager(memory)],
             hooks=[progress, RefundGate(desk.ledger)],

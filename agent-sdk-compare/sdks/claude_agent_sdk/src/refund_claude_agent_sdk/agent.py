@@ -170,9 +170,7 @@ class ClaudeAgent:
         )
 
     def _refund(self, desk: Desk) -> ClaudeAgentOptions:
-        prompt = SYSTEM_PROMPTS["refund"].replace(
-            "call decline_refund", "give a decline_reason"
-        ) + _known_preference(desk)
+        prompt = SYSTEM_PROMPTS["refund"] + _known_preference(desk)
         tools = [
             f"{DESK}get_order",
             f"{DESK}remember_preference",

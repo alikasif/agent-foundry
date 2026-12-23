@@ -100,7 +100,7 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "amount, method and the policy_id returned by refund_policy; never refund "
         "more than the order total. Once issue_refund returns a refund_id, the "
         "refund is done: report the decision and do not call it again. If the "
-        "policy does not allow a refund, call decline_refund. Never repeat card "
-        "numbers."
+        "policy does not allow a refund, decline it and give the reason. Never "
+        "repeat card numbers."
     ),
 }

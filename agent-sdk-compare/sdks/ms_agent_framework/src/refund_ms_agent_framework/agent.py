@@ -171,10 +171,7 @@ class MafAgent:
         # end feature
         refund = Agent(
             self._client,
-            SYSTEM_PROMPTS["refund"].replace(
-                "call decline_refund", "submit a decline_reason"
-            )
-            + " Always finish by calling submit_result.",
+            SYSTEM_PROMPTS["refund"] + " Always finish by calling submit_result.",
             name="refund",
             description="Checks the refund policy and issues the refund.",
             tools=[get_order, *_desk_tools(desk), submit_result, policy],
