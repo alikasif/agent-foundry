@@ -36,6 +36,7 @@ OpenAI Agents SDK 0.28 on OpenRouter through `OpenAIChatCompletionsModel`
 - Forced tool choice has a cost: the refund agent sometimes jumps straight to
   `submit_result`. One run submitted a made-up refund id with no `issue_refund` and no
   approval (caught by the demo's ledger check). `submit_result` now refuses a refund id
-  the ledger did not issue. In the final transcript, scenario 5 run 1 still declined at
-  the first turn without checking the policy, so the $500 cap path was not exercised.
+  the ledger did not issue. One later run also declined at the first turn without
+  checking the policy; the final transcript passes all 6, but the model never proposed
+  $500, so the cap path was not exercised.
 - `set_trace_processors` is global: two agents in one process share one processor.

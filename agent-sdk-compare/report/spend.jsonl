@@ -61,3 +61,12 @@
 {"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0014837230000006585}
 {"sdk": "baseline_litellm", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003275542999999992}
 {"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0009632469999996118}
+{"sdk": "baseline_litellm", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0019650940000000006}
+{"sdk": "langgraph", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.002317421999999958}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.002453566999999879}
+{"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0022101010000001864}
+{"sdk": "google_adk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.004677105999999931}
+{"sdk": "ms_agent_framework", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0026170749999998577}
+{"sdk": "strands", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0031642840000003503}
+{"sdk": "smolagents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0035282209999998315}
+{"sdk": "claude_agent_sdk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.08576747199999968}

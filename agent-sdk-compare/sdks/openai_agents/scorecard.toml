@@ -22,7 +22,7 @@ note = "handoffs=[refund]; triage had to drop output_type or it answered instead
 works = true
 support = "partial"
 friction = 4
-note = "submit_result tool + stop rule + forced tool choice; can answer too early (s5 run 1)."
+note = "submit_result tool + stop rule + forced tool choice; sometimes answers too early."
 
 [features.streaming]
 works = true
