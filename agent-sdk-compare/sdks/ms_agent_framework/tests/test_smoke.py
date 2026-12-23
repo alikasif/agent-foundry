@@ -1,7 +1,10 @@
 # feature: testing
 from pathlib import Path
 
-from refund_ms_agent_framework.agent import build_agent
+import pytest
+
+from refund_core.orders import Ledger, ledger_path
+from refund_ms_agent_framework.agent import Desk, _desk_tools, build_agent
 
 
 def test_builds_agent(tmp_path: Path) -> None:
@@ -28,6 +31,21 @@ def test_tools_registered(tmp_path: Path) -> None:
         "remember_preference",
         "issue_refund",
     }
+
+
+@pytest.mark.anyio
+async def test_issue_refund_blocks_amount_over_order_total(tmp_path: Path) -> None:
+    # Approval comes before tool code here, so the cap check runs inside the tool.
+    issue_refund, _ = _desk_tools(Desk("C2", tmp_path))
+    args = {
+        "order_id": "A-17",
+        "amount_usd": 500.0,
+        "method": "card",
+        "policy_id": "POL-DAMAGED",
+    }
+    result = await issue_refund.invoke(arguments=args, skip_parsing=True)
+    assert "error" in result
+    assert Ledger(ledger_path(tmp_path)).refunds("A-17") == []
 
 
 # end feature

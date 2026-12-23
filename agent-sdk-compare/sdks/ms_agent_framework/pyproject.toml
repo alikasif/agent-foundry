@@ -30,6 +30,7 @@ search-path = ["src"]
 
 [dependency-groups]
 dev = [
+    "anyio>=4.16.0",
     "pyrefly>=1.5.3",
     "pytest>=9.2.0",
     "ruff>=0.17.8",

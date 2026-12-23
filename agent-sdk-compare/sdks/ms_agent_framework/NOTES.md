@@ -26,7 +26,8 @@ with `OpenAIChatCompletionClient` pointed at OpenRouter.
 - Approval is decided before any tool code runs, and a rejection carries no reason, so
   the guardrail can only run after the human approved. A human may be asked to approve
   an over-cap amount; the ledger write is still blocked. Every other SDK checks first.
-  (In the live run the model proposed the valid $120 directly, so this did not show.)
+  (In the live run the model proposed the valid $120 directly, so this did not show;
+  `test_issue_refund_blocks_amount_over_order_total` checks the cap in code.)
 - The MCP client needs `tenacity`, which only the `all` extra declares:
   `ModuleNotFoundError` on the first tool call until it was added by hand.
 - Agents keep their MCP connection open after a run, and the demo process hung on exit;
@@ -34,7 +35,9 @@ with `OpenAIChatCompletionClient` pointed at OpenRouter.
 - Handoff needs `require_per_service_call_history_persistence=True` on every agent.
 - After the refund agent answers, a handoff workflow waits for the user's next message
   (`HandoffAgentUserRequest`); we read the final answer from that request.
-- Resume is two calls: restore the checkpoint to rediscover the pending request, then
-  answer it. Checkpoints are found by workflow name, so each thread gets its own folder.
+- Resume here is two calls: restore the checkpoint to rediscover the pending request,
+  then answer it. The framework also takes both in one call, but building the answer
+  needs the request `Content`, which we chose not to save ourselves. Checkpoints are
+  found by workflow name, so each thread gets its own folder.
 - Tracing uses only the global tracer provider (shared `trace_globally_to`, like ADK).
 - `FileCheckpointStorage` is stable; `FileSessionStore` (sessions) is still experimental.

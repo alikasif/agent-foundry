@@ -40,7 +40,7 @@ note = "event.interrupt in a BeforeToolCallEvent hook; we keep the interrupt id.
 works = true
 support = "DIY"
 friction = 1
-note = "Shared refund_error in the same hook, before the interrupt; cancel_tool."
+note = "refund_error in the hook before the interrupt. Cap path not hit live (model proposed $120)."
 
 [features.persistence]
 works = true

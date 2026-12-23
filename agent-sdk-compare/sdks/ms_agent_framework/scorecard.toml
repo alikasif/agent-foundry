@@ -40,7 +40,7 @@ note = "approval_mode=always_require; answer the function_approval_request."
 works = true
 support = "DIY"
 friction = 3
-note = "Can only run after approval: approval comes before tool code, rejection has no reason."
+note = "Runs only after approval (approval precedes tool code). Cap path not hit live; code check covers it."
 
 [features.persistence]
 works = true
