@@ -20,3 +20,14 @@ def test_ledger_round_trip(tmp_path: Path) -> None:
     assert refund_id.startswith("RF-")
     assert Ledger(ledger_path(tmp_path)).refunds("A-17") == [proposal]
     assert Ledger(ledger_path(tmp_path)).refunds("A-18") == []
+
+
+def test_refunded_total(tmp_path: Path) -> None:
+    ledger = Ledger(ledger_path(tmp_path))
+    proposal = RefundProposal(
+        order_id="A-17", amount_usd=50, method="card", policy_id="POL-DAMAGED"
+    )
+    ledger.refund(proposal)
+    ledger.refund(proposal)
+    assert ledger.refunded_total("A-17") == 100
+    assert ledger.refunded_total("A-18") == 0

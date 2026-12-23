@@ -58,3 +58,7 @@ class Ledger:
         lines = self._path.read_text(encoding="utf-8").splitlines()
         refunds = [RefundProposal.model_validate(json.loads(line)) for line in lines]
         return [r for r in refunds if order_id is None or r.order_id == order_id]
+
+    def refunded_total(self, order_id: str) -> float:
+        """Dollars already refunded on this order."""
+        return sum(refund.amount_usd for refund in self.refunds(order_id))
