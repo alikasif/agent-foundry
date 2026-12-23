@@ -1,0 +1,79 @@
+# Scores from report/demos/strands.md (live run, 2026-12-23).
+
+[features.tools]
+works = true
+support = "native"
+friction = 1
+note = "@tool functions; closures for per-customer tools."
+
+[features.mcp]
+works = true
+support = "native"
+friction = 2
+note = "MCPClient; passing it to tools clashed with `with`, so list_tools_sync()."
+
+[features.multi_agent]
+works = true
+support = "native"
+friction = 1
+note = "Swarm with a generated handoff_to_agent tool."
+
+[features.structured_output]
+works = true
+support = "native"
+friction = 1
+note = "structured_output_model=RefundResult, worked on DeepSeek first time."
+
+[features.streaming]
+works = true
+support = "native"
+friction = 1
+note = "Before/AfterToolCallEvent hooks report each tool call and result."
+
+[features.hitl]
+works = true
+support = "native"
+friction = 2
+note = "event.interrupt in a BeforeToolCallEvent hook; we keep the interrupt id."
+
+[features.guardrails]
+works = true
+support = "DIY"
+friction = 1
+note = "refund_error in the hook before the interrupt. Cap path not hit live (model proposed $120)."
+
+[features.persistence]
+works = true
+support = "native"
+friction = 2
+note = "SnapshotSessionManager restores the swarm; FileSessionManager deprecated."
+
+[features.memory]
+works = true
+support = "native"
+friction = 3
+note = "MemoryManager + FileMemoryStore; needed everyTurn and a format callback."
+
+[features.tracing]
+works = true
+support = "native"
+friction = 2
+note = "GenAI OTel spans incl. memory, but only via the process-wide provider."
+
+[features.provider_swap]
+works = true
+support = "native"
+friction = 1
+note = "Only the model id changed."
+
+[features.testing]
+works = "n/a"
+support = "DIY"
+friction = 3
+note = "No fake model in the library."
+
+[features.deployment]
+works = "n/a"
+support = "partial"
+friction = 2
+note = "Built-in A2A server; guides for Lambda, Fargate, AgentCore."

@@ -19,9 +19,6 @@ from google.adk.tools import ToolContext
 from google.adk.tools.mcp_tool import McpToolset, StdioConnectionParams
 from google.genai import types
 from mcp import StdioServerParameters
-from opentelemetry import trace
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from pydantic import BaseModel
 
 from refund_core.contract import (
@@ -41,7 +38,7 @@ from refund_core.guardrails import redact_card_numbers, refund_error
 from refund_core.orders import Ledger, ledger_path
 from refund_core.orders import get_order as find_order
 from refund_core.routing import provider_routing
-from refund_core.tracing import JsonlSpanExporter
+from refund_core.tracing import trace_globally_to
 
 APP = "refund_desk"
 CONFIRMATION_CALL = "adk_request_confirmation"
@@ -70,7 +67,8 @@ def build_agent(
         extra_body={"provider": provider_routing(model)},
     )
     # feature: tracing
-    _TRACE_FILE.retarget(trace_file)
+    # ADK traces only through the process-wide tracer provider.
+    trace_globally_to(trace_file)
     # end feature
     return AdkAgent(state_dir, chat)
 
@@ -292,22 +290,3 @@ def _describe(event: AdkEvent) -> list[str]:
 def _last_text(events: Sequence[AdkEvent]) -> str:
     texts = [line for event in events for line in _describe(event)]
     return texts[-1] if texts else "no reply"
-
-
-# feature: tracing
-class _RetargetableExporter(JsonlSpanExporter):
-    """ADK traces through the process-wide tracer provider, which can be set once,
-    so one exporter is installed and pointed at each new agent's trace file."""
-
-    def __init__(self) -> None:
-        super().__init__(Path("unused.jsonl"))
-
-    def retarget(self, path: Path) -> None:
-        self._path = path
-
-
-_TRACE_FILE = _RetargetableExporter()
-_provider = TracerProvider()
-_provider.add_span_processor(SimpleSpanProcessor(_TRACE_FILE))
-trace.set_tracer_provider(_provider)
-# end feature
