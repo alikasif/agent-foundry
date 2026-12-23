@@ -5,7 +5,7 @@ description = "Shared pieces for the agent SDK comparison: contract, mock orders
 requires-python = ">=3.13"
 dependencies = [
     "mcp>=2.3,<3",
-    "opentelemetry-sdk>=1.46.2",
+    "opentelemetry-sdk>=1.39",  # floor kept low: Google ADK caps it at 1.45.x
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
 ]

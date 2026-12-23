@@ -8,6 +8,7 @@ Usage, from inside an SDK's folder (so its venv is used):
 import argparse
 import asyncio
 import importlib
+import io
 import json
 import logging
 import os
@@ -38,7 +39,7 @@ SPEND_STOP_USD = 15.0
 MODELS: dict[str, tuple[str, str]] = {
     "claude_agent_sdk": ("anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5"),
 }
-DEEPSEEK = ("deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-pro")
+DEEPSEEK = ("deepseek/deepseek-v4.1-flash-1017", "deepseek/deepseek-v4.1-flash")
 
 BROKEN_A17 = "Order A-17 arrived broken, I want my money back."
 
@@ -184,6 +185,8 @@ async def main() -> int:
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
 
+    if isinstance(sys.stdout, io.TextIOWrapper):  # Windows consoles default to cp1252
+        sys.stdout.reconfigure(encoding="utf-8")
     for noisy in ("httpx", "LiteLLM"):  # keep the transcript readable
         logging.getLogger(noisy).setLevel(logging.WARNING)
     load_dotenv(ROOT / ".env")  # git-ignored; see .env.example

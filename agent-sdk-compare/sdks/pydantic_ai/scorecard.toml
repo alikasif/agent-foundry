@@ -1,0 +1,79 @@
+# Scores from report/demos/pydantic_ai.md (live run, 2026-12-23).
+
+[features.tools]
+works = true
+support = "native"
+friction = 1
+note = "Plain functions with typed RunContext deps."
+
+[features.mcp]
+works = true
+support = "native"
+friction = 2
+note = "MCPToolset over a FastMCP stdio transport; v2 renamed MCPServerStdio."
+
+[features.multi_agent]
+works = true
+support = "native"
+friction = 2
+note = "Programmatic hand-off between two agents, a few lines of our own code."
+
+[features.structured_output]
+works = true
+support = "native"
+friction = 2
+note = "ToolOutput(RefundResult); made strict to match the MCP tool."
+
+[features.streaming]
+works = true
+support = "native"
+friction = 1
+note = "event_stream_handler with typed tool call/result events."
+
+[features.hitl]
+works = true
+support = "native"
+friction = 1
+note = "ApprovalRequired -> DeferredToolRequests -> build_results(approvals)."
+
+[features.guardrails]
+works = true
+support = "DIY"
+friction = 1
+note = "Shared refund_error raised as ModelRetry before approval is requested."
+
+[features.persistence]
+works = true
+support = "native"
+friction = 1
+note = "ConversationTypeAdapter round-trips the paused conversation."
+
+[features.memory]
+works = true
+support = "DIY"
+friction = 2
+note = "No long-term store; JSON file plus a dynamic instructions function."
+
+[features.tracing]
+works = true
+support = "native"
+friction = 1
+note = "Instrumentation capability emits GenAI OTel spans to our provider."
+
+[features.provider_swap]
+works = true
+support = "native"
+friction = 2
+note = "Only the model id changed once the provider was pinned."
+
+[features.testing]
+works = "n/a"
+support = "native"
+friction = 1
+note = "TestModel and FunctionModel ship with the library."
+
+[features.deployment]
+works = "n/a"
+support = "partial"
+friction = 3
+note = "No serving story in the core; A2A exposure exists."

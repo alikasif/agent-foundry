@@ -16,3 +16,21 @@
 {"sdk": "openai_agents", "scenarios": [6], "usd": 0.002207896999999903}
 {"sdk": "openai_agents", "scenarios": [6], "usd": 0.004743327999999991}
 {"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0026218900000003487}
+{"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0026493759999999256}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": -0.0005693209999995119}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.002281480000000613}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0007000970000001772}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.002380989999999805}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0019329900000002453}
+{"sdk": "pydantic_ai", "scenarios": [6], "usd": 0.0022012599999996496}
+{"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003405977999999976}
+{"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0009431639999997188}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0010589950000001735}
+{"sdk": "baseline_litellm", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0022501139999997477}
+{"sdk": "langgraph", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.001910005000000048}
+{"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003062088000000074}
+{"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003070377000000235}
+{"sdk": "google_adk", "scenarios": [1], "usd": 0.0}
+{"sdk": "google_adk", "scenarios": [1], "usd": 0.0005000959999996724}
+{"sdk": "google_adk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.004032786999999871}

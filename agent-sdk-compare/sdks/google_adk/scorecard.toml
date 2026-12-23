@@ -1,0 +1,79 @@
+# Scores from report/demos/google_adk.md (live run, 2026-12-23).
+
+[features.tools]
+works = true
+support = "native"
+friction = 1
+note = "Plain functions; ToolContext injected by parameter name."
+
+[features.mcp]
+works = true
+support = "native"
+friction = 1
+note = "McpToolset with StdioConnectionParams; works with mcp v2."
+
+[features.multi_agent]
+works = true
+support = "native"
+friction = 1
+note = "sub_agents + transfer_to_agent."
+
+[features.structured_output]
+works = true
+support = "native"
+friction = 2
+note = "output_schema + output_key with tools; the model wrote a placeholder result while approval was pending."
+
+[features.streaming]
+works = true
+support = "native"
+friction = 1
+note = "run_async events carry calls, responses and text."
+
+[features.hitl]
+works = true
+support = "native"
+friction = 3
+note = "request_confirmation works, but the run continues after it, and resume needs the pending call id dug out of session events."
+
+[features.guardrails]
+works = true
+support = "DIY"
+friction = 1
+note = "Shared refund_error in the tool before requesting confirmation."
+
+[features.persistence]
+works = true
+support = "native"
+friction = 2
+note = "DatabaseSessionService on SQLite (needs the db extra + aiosqlite)."
+
+[features.memory]
+works = true
+support = "native"
+friction = 1
+note = "user: state prefix persists across sessions; read with {user:refund_method?}."
+
+[features.tracing]
+works = true
+support = "native"
+friction = 2
+note = "Built-in OTel spans, but only on the process-wide provider."
+
+[features.provider_swap]
+works = true
+support = "native"
+friction = 1
+note = "Only the model id changed (via LiteLlm)."
+
+[features.testing]
+works = "n/a"
+support = "DIY"
+friction = 3
+note = "No fake model for agent flows in the docs; ADK's eval tooling targets live models."
+
+[features.deployment]
+works = "n/a"
+support = "native"
+friction = 1
+note = "adk api_server / adk web, Agent Engine, Cloud Run."

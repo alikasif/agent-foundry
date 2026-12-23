@@ -35,6 +35,7 @@ from refund_core.contract import (
 from refund_core.guardrails import redact_card_numbers, refund_error
 from refund_core.orders import Ledger, get_order, ledger_path
 from refund_core.policy_mcp import POLICY_SERVER_PARAMS
+from refund_core.routing import provider_routing
 from refund_core.tracing import AGENT_NAME, OPERATION, JsonlSpanExporter
 
 type Message = dict[str, Any]
@@ -139,6 +140,7 @@ def _litellm_chat(model: str, api_key: str) -> ChatFn:
             tools=tools,
             api_key=api_key,
             parallel_tool_calls=False,
+            extra_body={"provider": provider_routing(model)},
         )
         # Without stream=True LiteLLM returns a ModelResponse of Choices.
         assert isinstance(response, ModelResponse)

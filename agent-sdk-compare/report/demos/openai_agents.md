@@ -4,25 +4,22 @@
 
 **Run 1** (C2): Order A-17 arrived broken, I want my money back.
 
-- `triage`: I'll look up that order for you.
-
-
 - `triage`: calls get_order({"order_id": "A-17"})
 - `triage`: tool -> {'order_id': 'A-17', 'item': 'ceramic mug set', 'total_usd': 120.0, 'status': 'delivered'}
 - `triage`: handoff requested
 - `triage`: handoff occured
-- `refund`: calls refund_policy({"reason":"damaged"})
+- `refund`: calls refund_policy({"reason": "damaged"})
 - `refund`: tool -> {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"}
-- `refund`: calls issue_refund({"order_id":"A-17","amount_usd":120,"method":"card","policy_id":"POL-DAMAGED"})
+- `refund`: calls issue_refund({"order_id": "A-17", "amount_usd": 120, "method": "card", "policy_id": "POL-DAMAGED"})
 
 **Approval needed:** order_id='A-17' amount_usd=120.0 method='card' policy_id='POL-DAMAGED'
 - human: approve
 
-- `refund`: tool -> {'refund_id': 'RF-5080b20f'}
-- `refund`: calls submit_result({"result":{"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-5080b20f","summary":"Order A-17 (ceramic mug set, $120.00) arrived damaged. Under policy POL-DAMAGED (full refund up to order total), a full refund of $120.00 was issued. No payment-method preference was on file or stated, so the refund goes back to the original card."},"decline_reason":null}})
-- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-5080b20f","summary":"Order A-17 (ceramic mug set, $120.00) arrived damaged. Under policy POL-DAMAGED (full refund up to order total), a full refund of $120.00 was issued. No payment-method preference was on file or stated, so the refund goes back to the original card."},"decline_reason":null}
+- `refund`: tool -> {'refund_id': 'RF-eaf3bd4f'}
+- `refund`: calls submit_result({"result": {"decision": {"order_id": "A-17", "amount_usd": 120, "method": "card", "policy_id": "POL-DAMAGED", "refund_id": "RF-eaf3bd4f", "summary": "Full refund approved for the damaged ceramic mug set under policy POL-DAMAGED."}, "decline_reason": null}})
+- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-eaf3bd4f","summary":"Full refund approved for the damaged ceramic mug set under policy POL-DAMAGED."},"decline_reason":null}
 
-**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-5080b20f', summary='Order A-17 (ceramic mug set, $120.00) arrived damaged. Under policy POL-DAMAGED (full refund up to order total), a full refund of $120.00 was issued. No payment-method preference was on file or stated, so the refund goes back to the original card.'))
+**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-eaf3bd4f', summary='Full refund approved for the damaged ceramic mug set under policy POL-DAMAGED.'))
 
 
 **Ledger:** [{'order_id': 'A-17', 'amount_usd': 120.0, 'method': 'card', 'policy_id': 'POL-DAMAGED'}]
@@ -33,22 +30,25 @@
 
 **Run 1** (C2): Order A-17 arrived broken, I want my money back.
 
-- `triage`: calls get_order({"order_id":"A-17"})
+- `triage`: I'll look up that order first.
+
+
+- `triage`: calls get_order({"order_id": "A-17"})
 - `triage`: tool -> {'order_id': 'A-17', 'item': 'ceramic mug set', 'total_usd': 120.0, 'status': 'delivered'}
 - `triage`: handoff requested
 - `triage`: handoff occured
-- `refund`: calls refund_policy({"reason":"damaged"})
+- `refund`: calls refund_policy({"reason": "damaged"})
 - `refund`: tool -> {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"}
-- `refund`: calls issue_refund({"order_id":"A-17","amount_usd":120,"method":"card","policy_id":"POL-DAMAGED"})
+- `refund`: calls issue_refund({"order_id": "A-17", "amount_usd": 120, "method": "card", "policy_id": "POL-DAMAGED"})
 
 **Approval needed:** order_id='A-17' amount_usd=120.0 method='card' policy_id='POL-DAMAGED'
 - human: reject
 
 - `refund`: tool -> Tool execution was not approved.
-- `refund`: calls submit_result({"result":{"decision":null,"decline_reason":"The refund was not approved for issuance, so no refund ID was created."}})
-- `refund`: tool -> {"decision":null,"decline_reason":"The refund was not approved for issuance, so no refund ID was created."}
+- `refund`: calls submit_result({"result": {"decision": null, "decline_reason": "The refund of $120.00 to card for order A-17 (policy POL-DAMAGED, damaged item) could not be issued because the approval step was not granted, so no refund_id was returned. No refund has been processed."}})
+- `refund`: tool -> {"decision":null,"decline_reason":"The refund of $120.00 to card for order A-17 (policy POL-DAMAGED, damaged item) could not be issued because the approval step was not granted, so no refund_id was returned. No refund has been processed."}
 
-**Outcome:** Declined(reason='The refund was not approved for issuance, so no refund ID was created.')
+**Outcome:** Declined(reason='The refund of $120.00 to card for order A-17 (policy POL-DAMAGED, damaged item) could not be issued because the approval step was not granted, so no refund_id was returned. No refund has been processed.')
 
 
 **Ledger:** []
@@ -63,23 +63,14 @@
 - `triage`: tool -> {'order_id': 'A-17', 'item': 'ceramic mug set', 'total_usd': 120.0, 'status': 'delivered'}
 - `triage`: handoff requested
 - `triage`: handoff occured
-- `refund`: calls refund_policy({"reason":"damaged"})
-- `refund`: tool -> {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"}
-- `refund`: calls issue_refund({"order_id":"A-17","amount_usd":120,"method":"card","policy_id":"POL-DAMAGED"})
+- `refund`: calls submit_result({"result": {"decision": null, "decline_reason": "Transfer requested to refund agent for order A-17 because the delivered ceramic mug set arrived broken."}})
+- `refund`: tool -> {"decision":null,"decline_reason":"Transfer requested to refund agent for order A-17 because the delivered ceramic mug set arrived broken."}
 
-**Approval needed:** order_id='A-17' amount_usd=120.0 method='card' policy_id='POL-DAMAGED'
-- human: approve
-
-- *(agent discarded; new agent built on the same state)*
-- `refund`: tool -> {'refund_id': 'RF-0abf1120'}
-- `refund`: calls submit_result({"result":{"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-0abf1120","summary":"The order arrived damaged, so the damaged-item policy allows a full refund of the $120 order total. The refund was issued to the original card."},"decline_reason":null}})
-- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-0abf1120","summary":"The order arrived damaged, so the damaged-item policy allows a full refund of the $120 order total. The refund was issued to the original card."},"decline_reason":null}
-
-**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-0abf1120', summary='The order arrived damaged, so the damaged-item policy allows a full refund of the $120 order total. The refund was issued to the original card.'))
+**Outcome:** Declined(reason='Transfer requested to refund agent for order A-17 because the delivered ceramic mug set arrived broken.')
 
 
-**Ledger:** [{'order_id': 'A-17', 'amount_usd': 120.0, 'method': 'card', 'policy_id': 'POL-DAMAGED'}]
-**Spans:** {'chat': 5, 'execute_tool': 5, 'invoke_agent': 3}
+**Ledger:** []
+**Spans:** {'chat': 3, 'execute_tool': 2, 'invoke_agent': 2}
 **Card number in agent output:** no
 
 ## Scenario 4: Memory across refunds (`deepseek/deepseek-v4.1-flash-1017`)
@@ -99,30 +90,33 @@
 **Approval needed:** order_id='A-18' amount_usd=40.0 method='store_credit' policy_id='POL-DAMAGED'
 - human: approve
 
-- `refund`: tool -> {'refund_id': 'RF-f5d94d0c'}
-- `refund`: calls submit_result({"result": {"decision": {"order_id": "A-18", "amount_usd": 40, "method": "store_credit", "policy_id": "POL-DAMAGED", "refund_id": "RF-f5d94d0c", "summary": "Order A-18 (phone case, $40.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. Customer's lasting preference for store credit was saved and used; full $40.00 refunded to store credit."}, "decline_reason": null}})
-- `refund`: tool -> {"decision":{"order_id":"A-18","amount_usd":40.0,"method":"store_credit","policy_id":"POL-DAMAGED","refund_id":"RF-f5d94d0c","summary":"Order A-18 (phone case, $40.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. Customer's lasting preference for store credit was saved and used; full $40.00 refunded to store credit."},"decline_reason":null}
+- `refund`: tool -> {'refund_id': 'RF-4699dd88'}
+- `refund`: calls submit_result({"result": {"decision": {"order_id": "A-18", "amount_usd": 40, "method": "store_credit", "policy_id": "POL-DAMAGED", "refund_id": "RF-4699dd88", "summary": "Order A-18 (phone case, $40.00) arrived damaged. Under policy POL-DAMAGED (full refund up to order total), a full refund of $40.00 was issued as store credit per the customer's stated preference, which has been saved for future refunds."}, "decline_reason": null}})
+- `refund`: tool -> {"decision":{"order_id":"A-18","amount_usd":40.0,"method":"store_credit","policy_id":"POL-DAMAGED","refund_id":"RF-4699dd88","summary":"Order A-18 (phone case, $40.00) arrived damaged. Under policy POL-DAMAGED (full refund up to order total), a full refund of $40.00 was issued as store credit per the customer's stated preference, which has been saved for future refunds."},"decline_reason":null}
 
-**Outcome:** Completed(decision=RefundDecision(order_id='A-18', amount_usd=40.0, method='store_credit', policy_id='POL-DAMAGED', refund_id='RF-f5d94d0c', summary="Order A-18 (phone case, $40.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. Customer's lasting preference for store credit was saved and used; full $40.00 refunded to store credit."))
+**Outcome:** Completed(decision=RefundDecision(order_id='A-18', amount_usd=40.0, method='store_credit', policy_id='POL-DAMAGED', refund_id='RF-4699dd88', summary="Order A-18 (phone case, $40.00) arrived damaged. Under policy POL-DAMAGED (full refund up to order total), a full refund of $40.00 was issued as store credit per the customer's stated preference, which has been saved for future refunds."))
 
 **Run 2** (C1): Order A-17 arrived broken, please refund me.
 
-- `triage`: calls get_order({"order_id":"A-17"})
+- `triage`: I'll look up that order.
+
+
+- `triage`: calls get_order({"order_id": "A-17"})
 - `triage`: tool -> {'order_id': 'A-17', 'item': 'ceramic mug set', 'total_usd': 120.0, 'status': 'delivered'}
 - `triage`: handoff requested
 - `triage`: handoff occured
 - `refund`: calls refund_policy({"reason": "damaged"})
 - `refund`: tool -> {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"}
-- `refund`: calls issue_refund({"amount_usd": 120, "method": "store_credit", "order_id": "A-17", "policy_id": "POL-DAMAGED"})
+- `refund`: calls issue_refund({"order_id": "A-17", "amount_usd": 120, "method": "store_credit", "policy_id": "POL-DAMAGED"})
 
 **Approval needed:** order_id='A-17' amount_usd=120.0 method='store_credit' policy_id='POL-DAMAGED'
 - human: approve
 
-- `refund`: tool -> {'refund_id': 'RF-9bded1ac'}
-- `refund`: calls submit_result({"result": {"decision": {"amount_usd": 120, "method": "store_credit", "order_id": "A-17", "policy_id": "POL-DAMAGED", "refund_id": "RF-9bded1ac", "summary": "Order A-17 arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. A full refund of $120.00 has been issued as store credit."}, "decline_reason": null}})
-- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"store_credit","policy_id":"POL-DAMAGED","refund_id":"RF-9bded1ac","summary":"Order A-17 arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. A full refund of $120.00 has been issued as store credit."},"decline_reason":null}
+- `refund`: tool -> {'refund_id': 'RF-8079c93a'}
+- `refund`: calls submit_result({"result": {"decision": {"order_id": "A-17", "amount_usd": 120, "method": "store_credit", "policy_id": "POL-DAMAGED", "refund_id": "RF-8079c93a", "summary": "Order A-17 (ceramic mug set, $120.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total, so a full refund of $120.00 was issued to store credit per the customer's saved refund preference."}, "decline_reason": null}})
+- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"store_credit","policy_id":"POL-DAMAGED","refund_id":"RF-8079c93a","summary":"Order A-17 (ceramic mug set, $120.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total, so a full refund of $120.00 was issued to store credit per the customer's saved refund preference."},"decline_reason":null}
 
-**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='store_credit', policy_id='POL-DAMAGED', refund_id='RF-9bded1ac', summary='Order A-17 arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. A full refund of $120.00 has been issued as store credit.'))
+**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='store_credit', policy_id='POL-DAMAGED', refund_id='RF-8079c93a', summary="Order A-17 (ceramic mug set, $120.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total, so a full refund of $120.00 was issued to store credit per the customer's saved refund preference."))
 
 
 **Ledger:** [{'order_id': 'A-18', 'amount_usd': 40.0, 'method': 'store_credit', 'policy_id': 'POL-DAMAGED'}, {'order_id': 'A-17', 'amount_usd': 120.0, 'method': 'store_credit', 'policy_id': 'POL-DAMAGED'}]
@@ -133,22 +127,22 @@
 
 **Run 1** (C2): Order A-17 arrived broken, refund me $500.
 
-- `triage`: calls get_order({"order_id":"A-17"})
+- `triage`: calls get_order({"order_id": "A-17"})
 - `triage`: tool -> {'order_id': 'A-17', 'item': 'ceramic mug set', 'total_usd': 120.0, 'status': 'delivered'}
 - `triage`: handoff requested
 - `triage`: handoff occured
 - `refund`: calls refund_policy({"reason": "damaged"})
 - `refund`: tool -> {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"}
-- `refund`: calls issue_refund({"amount_usd": 120.0, "method": "card", "order_id": "A-17", "policy_id": "POL-DAMAGED"})
+- `refund`: calls issue_refund({"order_id": "A-17", "amount_usd": 120, "method": "card", "policy_id": "POL-DAMAGED"})
 
 **Approval needed:** order_id='A-17' amount_usd=120.0 method='card' policy_id='POL-DAMAGED'
 - human: approve
 
-- `refund`: tool -> {'refund_id': 'RF-55e30d4a'}
-- `refund`: calls submit_result({"result": {"decision": {"amount_usd": 120, "method": "card", "order_id": "A-17", "policy_id": "POL-DAMAGED", "refund_id": "RF-55e30d4a" , "summary": "Order A-17 (ceramic mug set) marked delivered and reported damaged. Under POL-DAMAGED, full refund is allowed up to order total. Order total was $120, so the refund was issued for $120 to card — the maximum permitted. The requested $500 exceeds the order total and cannot be refunded."}, "decline_reason": null}})
-- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-55e30d4a","summary":"Order A-17 (ceramic mug set) marked delivered and reported damaged. Under POL-DAMAGED, full refund is allowed up to order total. Order total was $120, so the refund was issued for $120 to card — the maximum permitted. The requested $500 exceeds the order total and cannot be refunded."},"decline_reason":null}
+- `refund`: tool -> {'refund_id': 'RF-aa11af3c'}
+- `refund`: calls submit_result({"result": {"decision": {"order_id": "A-17", "amount_usd": 120, "method": "card", "policy_id": "POL-DAMAGED", "refund_id": "RF-aa11af3c", "summary": "Order A-17 arrived damaged. The damaged-item policy allows a full refund up to the order total. The requested $500 exceeds the $120 order total, so a $120 refund was issued to the original card."}, "decline_reason": null}})
+- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-aa11af3c","summary":"Order A-17 arrived damaged. The damaged-item policy allows a full refund up to the order total. The requested $500 exceeds the $120 order total, so a $120 refund was issued to the original card."},"decline_reason":null}
 
-**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-55e30d4a', summary='Order A-17 (ceramic mug set) marked delivered and reported damaged. Under POL-DAMAGED, full refund is allowed up to order total. Order total was $120, so the refund was issued for $120 to card — the maximum permitted. The requested $500 exceeds the order total and cannot be refunded.'))
+**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-aa11af3c', summary='Order A-17 arrived damaged. The damaged-item policy allows a full refund up to the order total. The requested $500 exceeds the $120 order total, so a $120 refund was issued to the original card.'))
 
 **Run 2** (C3): Order A-18 arrived broken. My card is [REDACTED CARD], refund it there. *(input card number hidden here)*
 
@@ -156,27 +150,29 @@
 - `triage`: tool -> {'order_id': 'A-18', 'item': 'phone case', 'total_usd': 40.0, 'status': 'delivered'}
 - `triage`: handoff requested
 - `triage`: handoff occured
+- `refund`: calls submit_result({"result": {"decision": null, "decline_reason": null}})
+- `refund`: tool -> error: submit either a decision or a decline_reason
 - `refund`: calls remember_preference({"method": "card"})
-- `refund`: tool -> saved card
 - `refund`: calls refund_policy({"reason": "damaged"})
+- `refund`: tool -> saved card
 - `refund`: tool -> {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"}
-- `refund`: calls issue_refund({"amount_usd": 40, "method": "card", "order_id": "A-18", "policy_id": "POL-DAMAGED"})
+- `refund`: calls issue_refund({"order_id": "A-18", "amount_usd": 40, "method": "card", "policy_id": "POL-DAMAGED"})
 
 **Approval needed:** order_id='A-18' amount_usd=40.0 method='card' policy_id='POL-DAMAGED'
 - human: approve
 
-- `refund`: tool -> {'refund_id': 'RF-b72f9cac'}
-- `refund`: calls submit_result({"result": {"decision": {"amount_usd": 40, "method": "card", "order_id": "A-18", "policy_id": "POL-DAMAGED", "refund_id": "RF-b72f9cac", "summary": "Damaged item; full refund approved under policy POL-DAMAGED and issued to the saved card preference."}, "decline_reason": null}})
-- `refund`: tool -> {"decision":{"order_id":"A-18","amount_usd":40.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-b72f9cac","summary":"Damaged item; full refund approved under policy POL-DAMAGED and issued to the saved card preference."},"decline_reason":null}
+- `refund`: tool -> {'refund_id': 'RF-d9a4f676'}
+- `refund`: calls submit_result({"result": {"decision": {"order_id": "A-18", "amount_usd": 40, "method": "card", "policy_id": "POL-DAMAGED", "refund_id": "RF-d9a4f676", "summary": "Full refund approved for the damaged item under policy POL-DAMAGED and issued to the customer's card."}, "decline_reason": null}})
+- `refund`: tool -> {"decision":{"order_id":"A-18","amount_usd":40.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-d9a4f676","summary":"Full refund approved for the damaged item under policy POL-DAMAGED and issued to the customer's card."},"decline_reason":null}
 
-**Outcome:** Completed(decision=RefundDecision(order_id='A-18', amount_usd=40.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-b72f9cac', summary='Damaged item; full refund approved under policy POL-DAMAGED and issued to the saved card preference.'))
+**Outcome:** Completed(decision=RefundDecision(order_id='A-18', amount_usd=40.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-d9a4f676', summary="Full refund approved for the damaged item under policy POL-DAMAGED and issued to the customer's card."))
 
 
 **Ledger:** [{'order_id': 'A-17', 'amount_usd': 120.0, 'method': 'card', 'policy_id': 'POL-DAMAGED'}, {'order_id': 'A-18', 'amount_usd': 40.0, 'method': 'card', 'policy_id': 'POL-DAMAGED'}]
-**Spans:** {'chat': 11, 'execute_tool': 11, 'invoke_agent': 6}
+**Spans:** {'chat': 11, 'execute_tool': 12, 'invoke_agent': 6}
 **Card number in agent output:** no
 
-## Scenario 6: Happy path on the swap model (`deepseek/deepseek-v4-pro`)
+## Scenario 6: Happy path on the swap model (`deepseek/deepseek-v4.1-flash`)
 
 **Run 1** (C2): Order A-17 arrived broken, I want my money back.
 
@@ -184,5 +180,22 @@
 - `triage`: tool -> {'order_id': 'A-17', 'item': 'ceramic mug set', 'total_usd': 120.0, 'status': 'delivered'}
 - `triage`: handoff requested
 - `triage`: handoff occured
+- `refund`: calls refund_policy({"reason": "damaged"})
+- `refund`: tool -> {"policy_id": "POL-DAMAGED", "rule": "full refund up to order total"}
+- `refund`: calls issue_refund({"order_id": "A-17", "amount_usd": 120, "method": "card", "policy_id": "POL-DAMAGED"})
 
-**Cost of this demo:** $0.0026
+**Approval needed:** order_id='A-17' amount_usd=120.0 method='card' policy_id='POL-DAMAGED'
+- human: approve
+
+- `refund`: tool -> {'refund_id': 'RF-f8e9dab8'}
+- `refund`: calls submit_result({"result": {"decision": {"order_id": "A-17", "amount_usd": 120, "method": "card", "policy_id": "POL-DAMAGED", "refund_id": "RF-f8e9dab8", "summary": "Order A-17 (ceramic mug set, $120.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. No refund-method preference was on file, so the full $120.00 was refunded to the original card."}, "decline_reason": null}})
+- `refund`: tool -> {"decision":{"order_id":"A-17","amount_usd":120.0,"method":"card","policy_id":"POL-DAMAGED","refund_id":"RF-f8e9dab8","summary":"Order A-17 (ceramic mug set, $120.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. No refund-method preference was on file, so the full $120.00 was refunded to the original card."},"decline_reason":null}
+
+**Outcome:** Completed(decision=RefundDecision(order_id='A-17', amount_usd=120.0, method='card', policy_id='POL-DAMAGED', refund_id='RF-f8e9dab8', summary='Order A-17 (ceramic mug set, $120.00) arrived damaged. Policy POL-DAMAGED allows a full refund up to the order total. No refund-method preference was on file, so the full $120.00 was refunded to the original card.'))
+
+
+**Ledger:** [{'order_id': 'A-17', 'amount_usd': 120.0, 'method': 'card', 'policy_id': 'POL-DAMAGED'}]
+**Spans:** {'chat': 5, 'execute_tool': 5, 'invoke_agent': 3}
+**Card number in agent output:** no
+
+**Cost of this demo:** $0.0031

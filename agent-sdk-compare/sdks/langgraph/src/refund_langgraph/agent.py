@@ -56,6 +56,7 @@ from refund_core.guardrails import redact_card_numbers, refund_error
 from refund_core.orders import Ledger, ledger_path
 from refund_core.orders import get_order as find_order
 from refund_core.policy_mcp import POLICY_SERVER_PARAMS
+from refund_core.routing import provider_routing
 from refund_core.tracing import JsonlSpanExporter
 
 
@@ -81,7 +82,11 @@ def build_agent(
 ) -> "LangGraphAgent":
     """Create the refund agent backed by OpenRouter."""
     return LangGraphAgent(
-        state_dir, ChatOpenRouter(model=model, api_key=api_key), trace_file
+        state_dir,
+        ChatOpenRouter(
+            model=model, api_key=api_key, openrouter_provider=provider_routing(model)
+        ),
+        trace_file,
     )
 
 
