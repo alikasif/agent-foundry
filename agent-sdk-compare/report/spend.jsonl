@@ -31,3 +31,6 @@
 {"sdk": "langgraph", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.001910005000000048}
 {"sdk": "openai_agents", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003062088000000074}
 {"sdk": "pydantic_ai", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.003070377000000235}
+{"sdk": "google_adk", "scenarios": [1], "usd": 0.0}
+{"sdk": "google_adk", "scenarios": [1], "usd": 0.0005000959999996724}
+{"sdk": "google_adk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.004032786999999871}

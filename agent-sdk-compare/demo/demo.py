@@ -8,6 +8,7 @@ Usage, from inside an SDK's folder (so its venv is used):
 import argparse
 import asyncio
 import importlib
+import io
 import json
 import logging
 import os
@@ -184,6 +185,8 @@ async def main() -> int:
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
 
+    if isinstance(sys.stdout, io.TextIOWrapper):  # Windows consoles default to cp1252
+        sys.stdout.reconfigure(encoding="utf-8")
     for noisy in ("httpx", "LiteLLM"):  # keep the transcript readable
         logging.getLogger(noisy).setLevel(logging.WARNING)
     load_dotenv(ROOT / ".env")  # git-ignored; see .env.example
