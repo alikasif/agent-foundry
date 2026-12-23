@@ -4,9 +4,8 @@ The same small refund-desk agent built in 9 agent SDKs. Each one is shown workin
 to end through one shared live demo, and the results go into one comparison table:
 [`report/matrix.md`](report/matrix.md).
 
-Spec and plan live in agent-home:
-`docs/superpowers/specs/2026-12-19-agent-sdk-compare-design.md` and
-`docs/superpowers/plans/2026-12-19-agent-sdk-compare.md`.
+Spec and plan: [`docs/`](docs/) (copied from agent-home, where they are maintained).
+The plan ends with the outcome: actual lines, spend and deviations.
 
 ## Folders
 - `shared/`: what every SDK uses: the agent contract and prompts, mock orders and the
@@ -15,6 +14,7 @@ Spec and plan live in agent-home:
   `NOTES.md` is the friction log, `scorecard.toml` the scores.
 - `demo/demo.py`: runs one SDK live through 6 scenarios and writes a transcript.
 - `report/`: transcripts (`demos/`), spend log, `build_matrix.py` and `matrix.md`.
+- `docs/`: the design spec and the implementation plan.
 
 ## Setup
 1. Create an OpenRouter key with a **$19 credit limit** and top up $20.
