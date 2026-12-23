@@ -1,0 +1,79 @@
+# Scores from report/demos/ms_agent_framework.md (live run, 2026-12-23).
+
+[features.tools]
+works = true
+support = "native"
+friction = 1
+note = "@tool functions; closures for per-customer tools."
+
+[features.mcp]
+works = true
+support = "native"
+friction = 3
+note = "MCPStdioTool; needed undeclared tenacity, and the connection is left open."
+
+[features.multi_agent]
+works = true
+support = "native"
+friction = 2
+note = "HandoffBuilder workflow; every agent needs per-call history persistence."
+
+[features.structured_output]
+works = true
+support = "partial"
+friction = 3
+note = "response_format made DeepSeek skip tools; a submit_result stop tool instead."
+
+[features.streaming]
+works = true
+support = "native"
+friction = 2
+note = "FunctionMiddleware reports tool calls and results during the streamed run."
+
+[features.hitl]
+works = true
+support = "native"
+friction = 2
+note = "approval_mode=always_require; answer the function_approval_request."
+
+[features.guardrails]
+works = true
+support = "DIY"
+friction = 3
+note = "Can only run after approval: approval comes before tool code, rejection has no reason."
+
+[features.persistence]
+works = true
+support = "native"
+friction = 2
+note = "FileCheckpointStorage per thread; restore, then answer the pending request."
+
+[features.memory]
+works = true
+support = "partial"
+friction = 1
+note = "ContextProvider hook adds the saved preference; the store is ours."
+
+[features.tracing]
+works = true
+support = "native"
+friction = 2
+note = "GenAI OTel spans, but only via the process-wide tracer provider."
+
+[features.provider_swap]
+works = true
+support = "native"
+friction = 1
+note = "Only the model id changed."
+
+[features.testing]
+works = "n/a"
+support = "DIY"
+friction = 3
+note = "No fake chat client in the library; subclass BaseChatClient."
+
+[features.deployment]
+works = "n/a"
+support = "partial"
+friction = 2
+note = "Separate packages: DevUI, A2A, AG-UI, Foundry hosted agents."

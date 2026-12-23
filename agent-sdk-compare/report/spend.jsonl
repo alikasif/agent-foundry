@@ -34,3 +34,7 @@
 {"sdk": "google_adk", "scenarios": [1], "usd": 0.0}
 {"sdk": "google_adk", "scenarios": [1], "usd": 0.0005000959999996724}
 {"sdk": "google_adk", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.004032786999999871}
+{"sdk": "ms_agent_framework", "scenarios": [1], "usd": 0.0}
+{"sdk": "ms_agent_framework", "scenarios": [1], "usd": 0.00012889000000004813}
+{"sdk": "ms_agent_framework", "scenarios": [1, 2, 3, 4, 5, 6], "usd": 0.0021198739999999106}
+{"sdk": "google_adk", "scenarios": [1], "usd": 0.0}
