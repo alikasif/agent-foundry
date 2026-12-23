@@ -174,9 +174,7 @@ class SmolAgent:
         return _outcome(desk, reply)
 
     def _refund_agent(self, desk: Desk) -> ToolCallingAgent:
-        instructions = SYSTEM_PROMPTS["refund"].replace(
-            "call decline_refund", "give a decline_reason"
-        )
+        instructions = SYSTEM_PROMPTS["refund"]
         return ToolCallingAgent(
             tools=[get_order, refund_policy, *_desk_tools(desk)],
             model=self._chat,

@@ -199,7 +199,6 @@ class OpenAIAgentsAgent:
 
     def _agents(self, policy: MCPServerStdio) -> Agent[Desk]:
         """The triage agent, which can hand off to the refund agent."""
-        # feature: multi_agent
         refund = Agent[Desk](
             name="refund",
             instructions=refund_instructions,
@@ -212,6 +211,7 @@ class OpenAIAgentsAgent:
             reset_tool_choice=False,
             model=self._chat,
         )
+        # feature: multi_agent
         return Agent[Desk](
             name="triage",
             instructions=SYSTEM_PROMPTS["triage"]
@@ -263,6 +263,7 @@ def refund_limits(data: ToolInputGuardrailData) -> ToolGuardrailFunctionOutput:
 
 # feature: hitl
 @function_tool(needs_approval=True, tool_input_guardrails=[refund_limits])
+# end feature
 def issue_refund(
     ctx: RunContextWrapper[Desk],
     order_id: str,
@@ -277,16 +278,22 @@ def issue_refund(
     return {"refund_id": ctx.context.ledger.refund(proposal)}
 
 
-# end feature
-
-
 # feature: structured_output
 @function_tool
-def submit_result(result: RefundResult) -> str:
+def submit_result(ctx: RunContextWrapper[Desk], result: RefundResult) -> str:
     """Finish: submit the refund decision, or a decline_reason if there is none."""
-    if result.decision is None and not result.decline_reason:
-        return "error: submit either a decision or a decline_reason"
+    if error := result_error(result, ctx.context.ledger):
+        return f"error: {error}"
     return result.model_dump_json()
+
+
+def result_error(result: RefundResult, ledger: Ledger) -> str | None:
+    """Why the answer can't be accepted yet; forced tool calls invite early answers."""
+    if result.decision is None:
+        return None if result.decline_reason else "give a decision or a decline_reason"
+    if not ledger.issued(result.decision.refund_id):
+        return "no such refund_id: call issue_refund and wait for its refund_id"
+    return None
 
 
 def stop_on_valid_result(

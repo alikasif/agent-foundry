@@ -31,3 +31,13 @@ def test_refunded_total(tmp_path: Path) -> None:
     ledger.refund(proposal)
     assert ledger.refunded_total("A-17") == 100
     assert ledger.refunded_total("A-18") == 0
+
+
+def test_ledger_knows_the_refund_ids_it_issued(tmp_path: Path) -> None:
+    proposal = RefundProposal(
+        order_id="A-17", amount_usd=120, method="card", policy_id="POL-DAMAGED"
+    )
+    refund_id = Ledger(ledger_path(tmp_path)).refund(proposal)
+
+    assert Ledger(ledger_path(tmp_path)).issued(refund_id)
+    assert not Ledger(ledger_path(tmp_path)).issued("RF-made-up")

@@ -46,10 +46,19 @@ class Ledger:
 
     def refund(self, proposal: RefundProposal) -> str:
         """Record an approved refund and return its id."""
+        refund_id = "RF-" + uuid4().hex[:8]
+        row = {**proposal.model_dump(), "refund_id": refund_id}
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._path.open("a", encoding="utf-8") as file:
-            file.write(proposal.model_dump_json() + "\n")
-        return "RF-" + uuid4().hex[:8]
+            file.write(json.dumps(row) + "\n")
+        return refund_id
+
+    def issued(self, refund_id: str) -> bool:
+        """Whether this ledger recorded a refund with this id."""
+        if not self._path.exists():
+            return False
+        lines = self._path.read_text(encoding="utf-8").splitlines()
+        return any(json.loads(line).get("refund_id") == refund_id for line in lines)
 
     def refunds(self, order_id: str | None = None) -> list[RefundProposal]:
         """All recorded refunds, optionally for one order."""

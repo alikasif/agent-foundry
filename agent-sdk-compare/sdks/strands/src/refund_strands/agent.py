@@ -161,9 +161,7 @@ class StrandsAgent:
             model=self._chat,
             name="refund",
             description="Checks the refund policy and issues the refund.",
-            system_prompt=SYSTEM_PROMPTS["refund"].replace(
-                "call decline_refund", "give a decline_reason in your answer"
-            ),
+            system_prompt=SYSTEM_PROMPTS["refund"],
             tools=[get_order, _issue_refund(desk.ledger), _remember(memory), *policy],
             plugins=[_memory_manager(memory)],
             hooks=[progress, RefundGate(desk.ledger)],
@@ -182,13 +180,15 @@ class StrandsAgent:
 
     def _outcome(self, thread_id: str, desk: Desk, result: MultiAgentResult) -> Outcome:
         """Pause on the approval interrupt, otherwise map the refund agent's answer."""
-        # feature: hitl
         if result.status == Status.INTERRUPTED:
             interrupt = result.interrupts[0]
+            # feature: persistence
             thread = {"customer_id": desk.customer_id, "interrupt_id": interrupt.id}
             self._save_thread(thread_id, thread)
+            # end feature
+            # feature: hitl
             return AwaitingApproval(RefundProposal.model_validate(interrupt.reason))
-        # end feature
+            # end feature
         self._thread_file(thread_id).unlink(missing_ok=True)
         return _answer(result)
 

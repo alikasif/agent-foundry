@@ -205,9 +205,10 @@ class BaselineAgent:
         if state is None or pending is None:
             raise ValueError(f"thread {thread_id} is not awaiting approval")
         state.pending = None
+        # Saved before the ledger write, so a retried resume cannot refund twice.
+        self._save(thread_id, state)
         # feature: hitl
         if not approved:
-            self._save(thread_id, state)
             return Declined("rejected by human")
         refund_id = self._ledger.refund(RefundProposal.model_validate(pending.args))
         # end feature

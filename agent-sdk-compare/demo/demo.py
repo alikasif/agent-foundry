@@ -22,6 +22,7 @@ from dotenv import load_dotenv
 
 from refund_core.contract import (
     AwaitingApproval,
+    Completed,
     Event,
     Outcome,
     RefundAgent,
@@ -150,6 +151,9 @@ class Demo:
             outcome = await agent.resume(thread_id, approve, on_event)
         self.agent_output.append(str(outcome))
         self.say(f"\n**Outcome:** {outcome}\n")
+        if isinstance(outcome, Completed):
+            issued = Ledger(ledger_path(state_dir)).issued(outcome.decision.refund_id)
+            self.say(f"**Refund id issued by the ledger:** {'yes' if issued else 'NO'}")
 
     def approve(self, outcome: AwaitingApproval, run: Run) -> bool:
         self.say(f"\n**Approval needed:** {outcome.proposal}")
