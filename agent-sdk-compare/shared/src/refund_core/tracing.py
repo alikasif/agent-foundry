@@ -2,10 +2,16 @@
 
 import json
 from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
 
-from opentelemetry.sdk.trace import ReadableSpan
-from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+from opentelemetry import trace
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import (
+    SimpleSpanProcessor,
+    SpanExporter,
+    SpanExportResult,
+)
 
 OPERATION = "gen_ai.operation.name"
 AGENT_NAME = "gen_ai.agent.name"
@@ -15,15 +21,33 @@ class JsonlSpanExporter(SpanExporter):
     """Write each finished span as one JSON line: its name and attributes."""
 
     def __init__(self, path: Path) -> None:
-        self._path = path
+        self.path = path
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._path.open("a", encoding="utf-8") as file:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as file:
             for span in spans:
                 record = {"name": span.name, "attributes": dict(span.attributes or {})}
                 file.write(json.dumps(record) + "\n")
         return SpanExportResult.SUCCESS
+
+
+def trace_globally_to(path: Path) -> None:
+    """Send spans from the process-wide tracer provider to `path`.
+
+    Some SDKs trace only through the global provider, which a process can set once,
+    so one exporter is installed on first use and pointed at each new trace file.
+    """
+    _global_exporter().path = path
+
+
+@cache
+def _global_exporter() -> JsonlSpanExporter:
+    exporter = JsonlSpanExporter(Path("spans.jsonl"))
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    return exporter
 
 
 def read_spans(path: Path) -> list[dict[str, object]]:
